@@ -37,13 +37,13 @@ import {
   Palette,
   Image,
   Scissors,
-  Eye,
   Sparkles,
-  ArrowLeftRight,
   Check,
-  PlayCircle,
   Expand,
   Smile,
+  PenTool,
+  Shirt,
+  Music,
   Zap,
   ShieldCheck,
   Globe,
@@ -136,22 +136,21 @@ const toolTabs = [
   { key: 'all', label: '全部工具' },
   { key: 'image', label: '图像工具' },
   { key: 'portrait', label: '人像工具' },
-  { key: 'video', label: '视频工具' },
+  { key: 'creative', label: '创作工具' },
 ];
 
+// 仅展示已实现的功能，href 对应 App.tsx 中已注册的路由
 const tools = [
-  { key: 'enhance', name: '图像增强器', desc: '一键提升照片质量', icon: <Wand2 className="w-5 h-5" />, category: 'image', hot: true },
-  { key: 'expand', name: 'AI 图像扩展器', desc: '智能扩展图片边界', icon: <Expand className="w-5 h-5" />, category: 'image', new: true },
-  { key: 'restore', name: '照片修复', desc: '修复老照片损伤', icon: <Image className="w-5 h-5" />, category: 'image' },
-  { key: 'remove', name: 'AI 物体移除器', desc: '智能移除不需要的元素', icon: <Scissors className="w-5 h-5" />, category: 'image' },
-  { key: 'matting', name: '背景移除器', desc: '一键抠图换背景', icon: <Palette className="w-5 h-5" />, category: 'image', hot: true },
-  { key: 'filter', name: 'AI 滤镜', desc: '专业级滤镜效果', icon: <Palette className="w-5 h-5" />, category: 'image' },
-  { key: 'beauty', name: 'AI 美颜', desc: '自然美颜效果', icon: <Sparkles className="w-5 h-5" />, category: 'portrait' },
-  { key: 'hairstyle', name: 'AI 发型', desc: '智能换发型', icon: <Smile className="w-5 h-5" />, category: 'portrait', hot: true },
-  { key: 'eye', name: '睁眼修复', desc: '修复闭眼照片', icon: <Eye className="w-5 h-5" />, category: 'portrait' },
-  { key: 'face', name: 'AI 换脸', desc: '智能人脸替换', icon: <ArrowLeftRight className="w-5 h-5" />, category: 'portrait' },
-  { key: 'venhance', name: 'AI 视频增强器', desc: '提升视频画质', icon: <PlayCircle className="w-5 h-5" />, category: 'video' },
-  { key: 'vbgremove', name: '视频背景移除', desc: '智能视频抠图', icon: <Scissors className="w-5 h-5" />, category: 'video', new: true },
+  { key: 'enhance', name: '图像增强器', desc: '一键提升照片质量', icon: <Wand2 className="w-5 h-5" />, category: 'image', href: '/enhance', hot: true },
+  { key: 'expand', name: 'AI 图像扩展器', desc: '智能扩展图片边界', icon: <Expand className="w-5 h-5" />, category: 'image', href: '/expand', new: true },
+  { key: 'restore', name: '照片修复', desc: '修复老照片损伤', icon: <Image className="w-5 h-5" />, category: 'image', href: '/restore' },
+  { key: 'remove', name: 'AI 物体移除器', desc: '智能移除不需要的元素', icon: <Scissors className="w-5 h-5" />, category: 'image', href: '/remove' },
+  { key: 'matting', name: '背景移除器', desc: '一键抠图换背景', icon: <Palette className="w-5 h-5" />, category: 'image', href: '/matting', hot: true },
+  { key: 'edit', name: '局部改图', desc: '涂抹区域智能重绘', icon: <PenTool className="w-5 h-5" />, category: 'image', href: '/edit', new: true },
+  { key: 'beauty', name: 'AI 美颜', desc: '自然美颜效果', icon: <Sparkles className="w-5 h-5" />, category: 'portrait', href: '/beauty' },
+  { key: 'clothes', name: '智能换装', desc: '一键换装秒变达人', icon: <Shirt className="w-5 h-5" />, category: 'portrait', href: '/clothes', new: true },
+  { key: 'create', name: 'AI 生成创作', desc: '文字描述生成图片', icon: <Sparkles className="w-5 h-5" />, category: 'creative', href: '/create', hot: true },
+  { key: 'music', name: '音乐封面', desc: '一键生成歌曲封面', icon: <Music className="w-5 h-5" />, category: 'creative', href: '/music', new: true },
 ];
 
 const faqs = [
@@ -453,7 +452,7 @@ export function LandingPage() {
   }, [showPricing]);
 
   const handleStartEdit = () => navigate('/create');
-  const handleGoToGalleries = () => navigate('/editor');
+  const handleGoToGalleries = () => navigate('/galleries');
   const handleGoToRecharge = () => navigate('/profile/wallet');
 
   const filteredTools = activeToolTab === 'all'
@@ -771,7 +770,7 @@ export function LandingPage() {
             {filteredTools.map((tool, index) => (
               <Link
                 key={tool.key}
-                to="/create"
+                to={tool.href}
                 className="group bg-white hover:bg-orange-100 rounded-xl p-4 hover:-translate-y-1 hover:scale-[1.02] transition-all duration-300 cursor-pointer overflow-hidden"
                 style={{ animationDelay: `${index * 50}ms` }}
               >
@@ -998,7 +997,7 @@ export function LandingPage() {
               <h4 className="text-white font-semibold mb-4">工具</h4>
               <ul className="space-y-2 text-sm">
                 <li><Link to="/editor" className="hover:text-white transition-colors cursor-pointer">RAW 解码</Link></li>
-                <li><Link to="/editor" className="hover:text-white transition-colors cursor-pointer">背景移除</Link></li>
+                <li><Link to="/matting" className="hover:text-white transition-colors cursor-pointer">背景移除</Link></li>
                 <li><Link to="/editor" className="hover:text-white transition-colors cursor-pointer">AI 滤镜</Link></li>
               </ul>
             </div>
