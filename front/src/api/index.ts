@@ -1140,13 +1140,165 @@ export const materialAdminApi = {
   removeCategory: (id: number) =>
     api.delete<void>(`/admin/material-library/category/${id}`) as unknown as Promise<void>,
 
-  // 批量导入（爬虫入库）
-  importAssets: (list: Partial<MaterialAsset>[]) =>
-    api.post<{ total: number; inserted: number; updated: number }>(
-      '/admin/material-library/import',
-      list
-    ) as unknown as Promise<{ total: number; inserted: number; updated: number }>,
+  // AI 生成素材（人物 / 服装 / 姿态）
+  aiGenerate: (data: MaterialAiGenerateRequest) =>
+    api.post<{ batchId: string }>(
+      '/admin/material-library/ai-generate',
+      data
+    ) as unknown as Promise<{ batchId: string }>,
+
+  aiGenerateStatus: (batchId: string) =>
+    api.get<MaterialAiGenerateStatus>(
+      `/admin/material-library/ai-generate/${batchId}`
+    ) as unknown as Promise<MaterialAiGenerateStatus>,
+
+  /**
+   * 确认入库：生成结果默认不落库，用户确认后才写入素材库。
+   * 不传 targets 表示确认本批次全部生成成功的素材。
+   */
+  aiGenerateConfirm: (batchId: string, targets?: string[]) =>
+    api.post<MaterialAiConfirmResult>(
+      `/admin/material-library/ai-generate/${batchId}/confirm`,
+      { targets: targets && targets.length > 0 ? targets : undefined }
+    ) as unknown as Promise<MaterialAiConfirmResult>,
+
+  /**
+   * 重新生成单个素材类型（复用原批次参考图与模型）。
+   */
+  aiGenerateRegenerate: (batchId: string, target: string) =>
+    api.post<{ batchId: string; target: string }>(
+      `/admin/material-library/ai-generate/${batchId}/regenerate`,
+      { target }
+    ) as unknown as Promise<{ batchId: string; target: string }>,
+
+  /**
+   * AI 生成记录分页列表（一次生成 = 一组参考图 = 一条记录）。
+   */
+  aiRecords: (params?: { page?: number; size?: number }) =>
+    api.get<PageResponse<MaterialAiRecord>>(
+      '/admin/material-library/ai-records',
+      { params }
+    ) as unknown as Promise<PageResponse<MaterialAiRecord>>,
+
+  /**
+   * AI 生成记录明细（含人物 / 服装 / 姿态各类型的历史生成结果）。
+   */
+  aiRecordDetail: (id: number) =>
+    api.get<MaterialAiRecordDetail>(
+      `/admin/material-library/ai-records/${id}`
+    ) as unknown as Promise<MaterialAiRecordDetail>,
+
+  /**
+   * 删除 AI 生成记录（仅删除记录与明细，已入库素材保留）。
+   */
+  removeAiRecord: (id: number) =>
+    api.delete<void>(`/admin/material-library/ai-records/${id}`) as unknown as Promise<void>,
+
+  /**
+   * 批量删除 AI 生成记录（仅删除记录与明细，已入库素材保留）。
+   */
+  removeAiRecords: (ids: number[]) =>
+    api.delete<void>('/admin/material-library/ai-records/batch', { data: ids }) as unknown as Promise<void>,
 };
+
+/** AI 生成素材请求参数 */
+export interface MaterialAiGenerateRequest {
+  /** 系列实拍图 URL 列表（1~5 张） */
+  referenceUrls: string[];
+  /** 生成目标：portrait / costume / pose */
+  targets: string[];
+  /** 图像模型，默认 gpt-image-2 */
+  model?: string;
+}
+
+/** AI 生成素材 - 单个目标结果 */
+export interface MaterialAiGenerateItem {
+  target: string;
+  targetLabel: string;
+  status: 'pending' | 'running' | 'success' | 'failed';
+  groupType?: string;
+  libraryType?: string;
+  categoryCode?: string;
+  categoryName?: string;
+  title?: string;
+  /** 生成尺寸（按素材类型固定，如 1024x1280） */
+  size?: string;
+  /** 画面比例（如 4:5） */
+  ratio?: string;
+  /** 预览图（OSS 压缩样式：xxx?x-oss-process=style/compress） */
+  imageUrl?: string;
+  /** 原图地址（OSS） */
+  originUrl?: string;
+  /** 确认入库后的素材ID */
+  assetId?: number;
+  /** 是否已确认入库（生成成功但未确认时为 false） */
+  confirmed?: boolean;
+  extra?: string;
+  error?: string;
+}
+
+/** AI 生成素材 - 批次状态 */
+export interface MaterialAiGenerateStatus {
+  batchId: string;
+  status: 'pending' | 'running' | 'done';
+  total?: number;
+  completed?: number;
+  /** 已确认入库的数量 */
+  confirmedCount?: number;
+  items?: MaterialAiGenerateItem[];
+  error?: string;
+}
+
+/** AI 生成素材 - 确认入库结果 */
+export interface MaterialAiConfirmResult {
+  /** 本次确认入库的数量 */
+  count: number;
+  /** 已确认入库的结果项 */
+  items: MaterialAiGenerateItem[];
+}
+
+/** AI 生成记录（一次生成 = 一组参考图 = 一条记录） */
+export interface MaterialAiRecord {
+  id: number;
+  batchId: string;
+  /** 原始参考图URL列表 */
+  referenceUrls: string[];
+  referenceCount: number;
+  model?: string;
+  /** 生成类型: portrait/costume/pose */
+  targets: string[];
+  status: 'pending' | 'running' | 'done';
+  total?: number;
+  completed?: number;
+  /** 已确认入库的数量 */
+  confirmedCount?: number;
+  error?: string;
+  createTime?: string;
+}
+
+/** AI 生成记录明细（某个素材类型的一次生成结果） */
+export interface MaterialAiRecordItem {
+  id: number;
+  target: string;
+  targetLabel: string;
+  /** 第几次生成: 1=首次, 2=第一次重新生成 */
+  genRound: number;
+  status: 'pending' | 'running' | 'success' | 'failed';
+  title?: string;
+  imageUrl?: string;
+  originUrl?: string;
+  extra?: string;
+  error?: string;
+  assetId?: number;
+  confirmed?: boolean;
+  costMs?: number;
+  createTime?: string;
+}
+
+/** AI 生成记录明细（含各素材类型的历史生成结果） */
+export interface MaterialAiRecordDetail extends MaterialAiRecord {
+  items: MaterialAiRecordItem[];
+}
 
 // Admin Model Price API
 export const adminModelPriceApi = {

@@ -91,4 +91,33 @@ public class AsyncConfig {
         log.info("OSS upload executor initialized: core=4, max=8, queue=16");
         return executor;
     }
+
+    /**
+     * 素材库 AI 生成专用线程池
+     * <p>
+     * 用于「上传系列实拍图 → gpt-image-2 生成人物/服装/姿态素材 → DeepSeek 解析标签」
+     * 这一整条链路。单个目标（生成图片 + 解析标签）耗时可达数分钟，
+     * 因此绝不能在 HTTP 线程里同步执行：
+     * <ul>
+     *     <li>core == max == 3：一次批量生成最多 3 个目标（人物 / 服装 / 姿态），可并行；</li>
+     *     <li>队列 16：允许少量批次排队；</li>
+     *     <li>AbortPolicy：队列满时立即拒绝，由接口返回「系统繁忙」，绝不让 HTTP 线程代跑。</li>
+     * </ul>
+     */
+    @Bean("materialAiExecutor")
+    public ThreadPoolTaskExecutor materialAiExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(3);
+        executor.setMaxPoolSize(3);
+        executor.setQueueCapacity(16);
+        executor.setThreadNamePrefix("material-ai-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.setKeepAliveSeconds(120);
+        executor.setAllowCoreThreadTimeOut(true);
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(120);
+        executor.initialize();
+        log.info("Material AI executor initialized: core=3, max=3, queue=16, reject=AbortPolicy");
+        return executor;
+    }
 }

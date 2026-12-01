@@ -1,13 +1,22 @@
 package com.rawchen.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.rawchen.dto.MaterialAiConfirmDTO;
+import com.rawchen.dto.MaterialAiGenerateDTO;
+import com.rawchen.dto.MaterialAiRegenerateDTO;
 import com.rawchen.dto.MaterialAssetDTO;
 import com.rawchen.dto.MaterialCategoryDTO;
 import com.rawchen.dto.PageResponse;
 import com.rawchen.entity.MaterialAsset;
 import com.rawchen.entity.MaterialCategory;
 import com.rawchen.entity.R;
+import com.rawchen.service.MaterialAiGenerateService;
+import com.rawchen.service.MaterialAiRecordService;
 import com.rawchen.service.MaterialLibraryService;
+import com.rawchen.vo.MaterialAiGenerateItemVO;
+import com.rawchen.vo.MaterialAiGenerateStatusVO;
+import com.rawchen.vo.MaterialAiRecordDetailVO;
+import com.rawchen.vo.MaterialAiRecordVO;
 import com.rawchen.vo.MaterialCategoryVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -15,17 +24,15 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
  * 素材库后台管理控制器
  * <p>
- * 用于维护人物素材库（人脸/造型）、服装素材库（写实/动漫）、姿态库的素材与分类，
- * 同时提供爬虫批量入库接口 /api/admin/material-library/import。
+ * 用于维护人物素材库（人脸/造型）、服装素材库（写实/动漫）、姿态库的素材与分类。
  */
 @Slf4j
 @RestController
@@ -35,6 +42,10 @@ import java.util.stream.Collectors;
 public class AdminMaterialLibraryController {
 
     private final MaterialLibraryService materialLibraryService;
+
+    private final MaterialAiGenerateService materialAiGenerateService;
+
+    private final MaterialAiRecordService materialAiRecordService;
 
     /**
      * 素材分页列表
@@ -47,9 +58,9 @@ public class AdminMaterialLibraryController {
             @RequestParam(value = "keyword", required = false) String keyword,
             @RequestParam(value = "status", required = false) Integer status,
             @RequestParam(value = "page", defaultValue = "1") Integer page,
-            @RequestParam(value = "size", defaultValue = "20") Integer size) {
+            @RequestParam(value = "size", defaultValue = "10") Integer size) {
 
-        int safeSize = size == null || size <= 0 ? 20 : Math.min(size, 200);
+        int safeSize = size == null || size <= 0 ? 10 : Math.min(size, 200);
         int safePage = page == null || page <= 0 ? 1 : page;
 
         IPage<MaterialAsset> result = materialLibraryService.pageAssets(
@@ -182,42 +193,140 @@ public class AdminMaterialLibraryController {
     }
 
     /**
-     * 批量导入素材（爬虫入库接口）
+     * AI 生成素材（人物素材库 / 服装素材库 / 姿态库）
+     * <p>
+     * 上传 1~5 张系列实拍图后调用，按「人物 / 服装 / 姿态」分别请求 gpt-image-2 生成一张素材图，
+     * 再由 DeepSeek 解析发型 / 服装 / 姿态标签作为标题。
+     * <p>
+     * 生成结果<b>不会自动入库</b>，需用户确认后调用 {@code /ai-generate/{batchId}/confirm} 落入「自定义」小类。
+     * <p>
+     * 生成耗时较长，接口立即返回批次ID，由前端轮询 {@code /ai-generate/{batchId}} 获取进度。
      */
-    @PostMapping("/import")
-    public R<Map<String, Object>> importAssets(@RequestBody List<MaterialAssetDTO> list) {
-        if (list == null || list.isEmpty()) {
-            return R.badRequest("导入数据为空");
+    @PostMapping("/ai-generate")
+    public R<Map<String, Object>> aiGenerate(@RequestBody MaterialAiGenerateDTO dto) {
+        try {
+            String batchId = materialAiGenerateService.start(dto);
+            Map<String, Object> data = new HashMap<>();
+            data.put("batchId", batchId);
+            return R.ok(data);
+        } catch (IllegalArgumentException e) {
+            return R.badRequest(e.getMessage());
+        } catch (Exception e) {
+            log.error("素材 AI 生成提交失败", e);
+            return R.fail("素材 AI 生成提交失败: " + e.getMessage());
         }
+    }
 
-        // 回填分类中文名
-        Map<String, String> categoryNameMap = materialLibraryService
-                .listCategories(null, null, true)
-                .stream()
-                .collect(Collectors.toMap(
-                        vo -> vo.getLibraryType() + "::" + vo.getCategoryCode(),
-                        MaterialCategoryVO::getCategoryName,
-                        (a, b) -> a));
-
-        List<MaterialAsset> assets = new ArrayList<>(list.size());
-        for (MaterialAssetDTO dto : list) {
-            if (dto == null || !StringUtils.hasText(dto.getLibraryType()) || !StringUtils.hasText(dto.getSourceId())) {
-                continue;
-            }
-            MaterialAsset asset = toEntity(dto, null);
-            if (!StringUtils.hasText(asset.getCategoryName())) {
-                asset.setCategoryName(categoryNameMap.get(asset.getLibraryType() + "::" + asset.getCategoryCode()));
-            }
-            assets.add(asset);
+    /**
+     * AI 生成素材 - 批次状态查询
+     */
+    @GetMapping("/ai-generate/{batchId}")
+    public R<MaterialAiGenerateStatusVO> aiGenerateStatus(@PathVariable("batchId") String batchId) {
+        MaterialAiGenerateStatusVO status = materialAiGenerateService.getStatus(batchId);
+        if (status == null) {
+            return R.notFound("生成任务不存在或已过期");
         }
+        return R.ok(status);
+    }
 
-        int inserted = materialLibraryService.upsertBatch(assets);
+    /**
+     * AI 生成素材 - 确认入库
+     * <p>
+     * 生成结果默认不会落库，需前端在用户点击「确认新增」后调用本接口。
+     * 不传 targets 时确认本批次全部生成成功的素材；重复确认是幂等的。
+     */
+    @PostMapping("/ai-generate/{batchId}/confirm")
+    public R<Map<String, Object>> aiGenerateConfirm(@PathVariable("batchId") String batchId,
+                                                    @RequestBody(required = false) MaterialAiConfirmDTO dto) {
+        try {
+            List<String> targets = dto == null ? null : dto.getTargets();
+            List<MaterialAiGenerateItemVO> confirmed = materialAiGenerateService.confirm(batchId, targets);
+            Map<String, Object> data = new HashMap<>();
+            data.put("count", confirmed.size());
+            data.put("items", confirmed);
+            return R.ok(data);
+        } catch (IllegalArgumentException e) {
+            return R.badRequest(e.getMessage());
+        } catch (Exception e) {
+            log.error("素材 AI 确认入库失败", e);
+            return R.fail("确认入库失败: " + e.getMessage());
+        }
+    }
 
-        Map<String, Object> data = new HashMap<>();
-        data.put("total", assets.size());
-        data.put("inserted", inserted);
-        data.put("updated", assets.size() - inserted);
-        return R.ok(data);
+    /**
+     * AI 生成素材 - 重新生成（只重跑单个素材类型）
+     * <p>
+     * 例如只有人物素材不满意时，可只重新生成人物素材，复用原批次的参考图与模型。
+     */
+    @PostMapping("/ai-generate/{batchId}/regenerate")
+    public R<Map<String, Object>> aiGenerateRegenerate(@PathVariable("batchId") String batchId,
+                                                       @RequestBody MaterialAiRegenerateDTO dto) {
+        try {
+            String target = dto == null ? null : dto.getTarget();
+            materialAiGenerateService.regenerate(batchId, target);
+            Map<String, Object> data = new HashMap<>();
+            data.put("batchId", batchId);
+            data.put("target", target);
+            return R.ok(data);
+        } catch (IllegalArgumentException e) {
+            return R.badRequest(e.getMessage());
+        } catch (Exception e) {
+            log.error("素材 AI 重新生成失败", e);
+            return R.fail("重新生成失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * AI 生成记录 - 分页列表
+     * <p>
+     * 一次 AI 生成（一组参考图）= 一条记录。
+     */
+    @GetMapping("/ai-records")
+    public R<PageResponse<MaterialAiRecordVO>> aiRecords(
+            @RequestParam(value = "page", defaultValue = "1") Integer page,
+            @RequestParam(value = "size", defaultValue = "10") Integer size) {
+        int safePage = page == null || page <= 0 ? 1 : page;
+        int safeSize = size == null || size <= 0 ? 10 : Math.min(size, 100);
+        return R.ok(materialAiRecordService.page(safePage, safeSize));
+    }
+
+    /**
+     * AI 生成记录 - 明细
+     * <p>
+     * 返回该次生成的原始参考图，以及人物 / 服装 / 姿态各类型的生成历史（含重新生成记录）。
+     */
+    @GetMapping("/ai-records/{id}")
+    public R<MaterialAiRecordDetailVO> aiRecordDetail(@PathVariable("id") Long id) {
+        MaterialAiRecordDetailVO detail = materialAiRecordService.detail(id);
+        if (detail == null) {
+            return R.notFound("生成记录不存在");
+        }
+        return R.ok(detail);
+    }
+
+    /**
+     * AI 生成记录 - 删除
+     * <p>
+     * 逻辑删除该条生成记录及其生成明细；已确认入库的素材不受影响。
+     */
+    @DeleteMapping("/ai-records/{id}")
+    public R<Void> deleteAiRecord(@PathVariable("id") Long id) {
+        materialAiRecordService.remove(id);
+        return R.ok();
+    }
+
+    /**
+     * AI 生成记录 - 批量删除
+     * <p>
+     * 逻辑删除选中的生成记录及其生成明细；已确认入库的素材不受影响。
+     */
+    @DeleteMapping("/ai-records/batch")
+    public R<Void> deleteAiRecords(@RequestBody Long[] ids) {
+        if (ids == null || ids.length == 0) {
+            return R.ok();
+        }
+        materialAiRecordService.removeBatch(Arrays.asList(ids));
+        return R.ok();
     }
 
     /**

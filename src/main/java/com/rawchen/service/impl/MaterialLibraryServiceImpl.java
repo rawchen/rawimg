@@ -16,17 +16,14 @@ import com.rawchen.vo.MaterialCategoryVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
  * 素材库服务实现类
@@ -141,58 +138,6 @@ public class MaterialLibraryServiceImpl extends ServiceImpl<MaterialAssetMapper,
         LambdaQueryWrapper<MaterialAsset> wrapper = new LambdaQueryWrapper<>();
         wrapper.in(MaterialAsset::getId, ids);
         return materialAssetMapper.selectList(wrapper);
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public int upsertBatch(List<MaterialAsset> assets) {
-        if (assets == null || assets.isEmpty()) {
-            return 0;
-        }
-
-        // 查询已存在的素材（按 libraryType + sourceId 判重）
-        List<String> libraryTypes = assets.stream()
-                .map(MaterialAsset::getLibraryType)
-                .filter(StringUtils::hasText)
-                .distinct()
-                .collect(Collectors.toList());
-        List<String> sourceIds = assets.stream()
-                .map(MaterialAsset::getSourceId)
-                .filter(StringUtils::hasText)
-                .distinct()
-                .collect(Collectors.toList());
-
-        Map<String, MaterialAsset> existingMap = new HashMap<>();
-        if (!libraryTypes.isEmpty() && !sourceIds.isEmpty()) {
-            LambdaQueryWrapper<MaterialAsset> wrapper = new LambdaQueryWrapper<>();
-            wrapper.in(MaterialAsset::getLibraryType, libraryTypes)
-                    .in(MaterialAsset::getSourceId, sourceIds);
-            for (MaterialAsset exist : materialAssetMapper.selectList(wrapper)) {
-                existingMap.put(countKey(exist.getLibraryType(), exist.getSourceId()), exist);
-            }
-        }
-
-        List<MaterialAsset> toInsert = new ArrayList<>();
-        List<MaterialAsset> toUpdate = new ArrayList<>();
-        for (MaterialAsset asset : assets) {
-            MaterialAsset exist = existingMap.get(countKey(asset.getLibraryType(), asset.getSourceId()));
-            if (exist != null) {
-                asset.setId(exist.getId());
-                toUpdate.add(asset);
-            } else {
-                toInsert.add(asset);
-            }
-        }
-
-        if (!toInsert.isEmpty()) {
-            saveBatch(toInsert);
-        }
-        if (!toUpdate.isEmpty()) {
-            updateBatchById(toUpdate);
-        }
-        clearCountCache();
-        log.info("素材批量入库完成: 新增 {} 条, 更新 {} 条", toInsert.size(), toUpdate.size());
-        return toInsert.size();
     }
 
     @Override

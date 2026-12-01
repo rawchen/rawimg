@@ -4,6 +4,7 @@ import cn.hutool.core.io.FileUtil;
 import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
 import com.alibaba.fastjson.JSONObject;
+import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -571,6 +572,132 @@ public class GptUtil {
     }
 
     /**
+     * 图片接口调用异常。
+     * <p>
+     * 用于区分两类失败，以便调用方决定是否降级重试：
+     * <ul>
+     *     <li>状态码错误（4xx/5xx）：中转站明确拒绝或上游报错，可在去掉可选参数后降级重试；</li>
+     *     <li>网络层异常（超时、连接被掐断）：重试只会重复计费并徒增等待，不做降级。</li>
+     * </ul>
+     */
+    public static class GptImageApiException extends RuntimeException {
+
+        /**
+         * HTTP 状态码；网络层异常为 -1
+         */
+        @Getter
+        private final int status;
+
+        public GptImageApiException(String message, int status) {
+            super(message);
+            this.status = status;
+        }
+
+        /**
+         * @return 是否为网络层异常（超时 / 连接中断）
+         */
+        public boolean isNetworkError() {
+            return status < 0;
+        }
+    }
+
+    /**
+     * 构造图片编辑请求（multipart form）。
+     *
+     * @param b64Json 是否要求中转站直接返回 base64
+     */
+    private HttpRequest buildImageEditRequest(String prompt, String size, String modelParam, Integer n,
+                                              boolean b64Json) {
+        String fullUrl = apiUrl + "/v1/images/edits";
+        String effectiveModel = getEffectiveModel(modelParam, size);
+        String effectiveApiKey = getApiKeyBySizeAndModel(size, modelParam);
+        HttpRequest request = HttpRequest.post(fullUrl)
+                .header("Authorization", "Bearer " + effectiveApiKey)
+                .form("model", effectiveModel)
+                .form("prompt", prompt)
+                .timeout(30 * 60 * 1000);
+        if (b64Json) {
+            // 与 /v1/images/generations 保持一致：要求中转站返回 base64 而不是境外域名 URL。
+            // 中转站回传的 URL（如 image.openai-hub.net）从国内服务器下载 2.7MB 实测 4 分多钟
+            // （约 11KB/s），返回 base64 后走同一连接即可拿到图片。
+            // 中转站若不支持该参数会返回 4xx，此时由调用方降级重试。
+            request.form("response_format", "b64_json");
+        }
+        if (size != null && !size.isEmpty()) {
+            request.form("size", size);
+        }
+        if (n != null && n > 1) {
+            request.form("n", n);
+        }
+        return request;
+    }
+
+    /**
+     * 读取图片编辑接口的响应并解析出图片结果。
+     *
+     * @param response HTTP 响应
+     * @param scene    场景标识，仅用于日志
+     * @return 图片结果列表
+     */
+    private List<ImagePayload> readImageEditPayloads(HttpResponse response, String scene) throws IOException {
+        try {
+            int status = response.getStatus();
+            log.info("GPT {} API response status: {}", scene, status);
+            if (!response.isOk()) {
+                log.error("GPT {} API error: status={}, body={}", scene, status, readErrorBody(response));
+                throw new GptImageApiException("图像编辑失败: " + status, status);
+            }
+            List<ImagePayload> payloads = GptImageResponseParser.parse(response.bodyStream(), "image/png");
+            if (!payloads.isEmpty()) {
+                return payloads;
+            }
+            log.error("GPT {} API unexpected response: no image found", scene);
+            throw new GptImageApiException("图像编辑失败，API返回异常", 200);
+        } finally {
+            response.close();
+        }
+    }
+
+    /**
+     * 以 multipart 文件方式提交参考图并解析响应。
+     *
+     * @param tempFiles 临时文件收集器，方法内产生的临时文件会登记到这里，由调用方清理
+     */
+    private List<ImagePayload> executeImageEdit(HttpRequest request, List<MultipartFile> files,
+                                                 List<File> tempFiles, String scene) throws IOException {
+        for (MultipartFile file : files) {
+            File tempFile = File.createTempFile("gpt_upload_", "_" + file.getOriginalFilename());
+            file.transferTo(tempFile);
+            tempFiles.add(tempFile);
+            request.form("image", tempFile);
+        }
+        HttpResponse response = request.executeAsync();
+        return readImageEditPayloads(response, scene);
+    }
+
+    /**
+     * 以 URL 方式提交参考图并解析响应。
+     */
+    private List<ImagePayload> executeImageEditByUrls(HttpRequest request, List<String> imageUrls,
+                                                       String scene) throws IOException {
+        for (String imageUrl : imageUrls) {
+            request.form("image", imageUrl);
+        }
+        HttpResponse response = request.executeAsync();
+        return readImageEditPayloads(response, scene);
+    }
+
+    /**
+     * 判断是否为「中转站不支持可选参数」类错误（4xx），此类错误可以降级重试。
+     * <p>
+     * 5xx 不降级：上游可能已经生成并计费，重试会造成重复扣费。
+     */
+    private boolean isRetryableStatus(GptImageApiException e) {
+        int status = e.getStatus();
+        return status >= 400 && status < 500;
+    }
+
+    /**
      * 调用GPT图像编辑API - 支持多图上传
      *
      * @param files  上传的图片文件列表（最多5张）
@@ -583,55 +710,21 @@ public class GptUtil {
     public List<ImagePayload> editImage(List<MultipartFile> files, String prompt, String size, String modelParam, Integer n) {
         List<File> tempFiles = new ArrayList<>();
         try {
-            String fullUrl = apiUrl + "/v1/images/edits";
-            String effectiveModel = getEffectiveModel(modelParam, size);
-            String effectiveApiKey = getApiKeyBySizeAndModel(size, modelParam);
-            HttpRequest request = HttpRequest.post(fullUrl)
-                    .header("Authorization", "Bearer " + effectiveApiKey)
-                    .form("model", effectiveModel)
-                    .form("prompt", prompt)
-                    .timeout(30 * 60 * 1000);
-
-            // 添加多张图片
-            for (MultipartFile file : files) {
-                File tempFile = File.createTempFile("gpt_upload_", "_" + file.getOriginalFilename());
-                file.transferTo(tempFile);
-                tempFiles.add(tempFile);
-                request.form("image", tempFile);
-            }
-
-            // 添加尺寸参数（可选）
-            if (size != null && !size.isEmpty()) {
-                request.form("size", size);
-            }
-
-            // 添加n参数（可选）
-            if (n != null && n > 1) {
-                request.form("n", n);
-            }
-
-            HttpResponse response = request.executeAsync();
             try {
-                int status = response.getStatus();
-                log.info("GPT image edit API response status: {}", status);
-
-                if (!response.isOk()) {
-                    log.error("GPT image edit API error: status={}, body={}", status, readErrorBody(response));
-                    throw new RuntimeException("图像编辑失败: " + status);
+                return executeImageEdit(buildImageEditRequest(prompt, size, modelParam, n, true),
+                        files, tempFiles, "image edit");
+            } catch (GptImageApiException e) {
+                if (isRetryableStatus(e)) {
+                    // 中转站不支持 response_format=b64_json，去掉该参数重试一次
+                    log.warn("中转站拒绝 response_format=b64_json（status={}），去掉该参数重试", e.getStatus());
+                    return executeImageEdit(buildImageEditRequest(prompt, size, modelParam, n, false),
+                            files, tempFiles, "image edit (fallback)");
                 }
-                // 处理多图返回
-                List<ImagePayload> payloads = GptImageResponseParser.parse(response.bodyStream(), "image/png");
-                if (!payloads.isEmpty()) {
-                    return payloads;
-                }
-                log.error("GPT image edit API unexpected response: no image found");
-                throw new RuntimeException("图像编辑失败，API返回异常");
-            } finally {
-                response.close();
+                throw e;
             }
         } catch (IOException e) {
             log.error("GPT image edit API IO error: {}", e.getMessage());
-            throw new RuntimeException("图像上传失败: " + e.getMessage());
+            throw new GptImageApiException("图像编辑请求失败: " + e.getMessage(), -1);
         } finally {
             for (File tempFile : tempFiles) {
                 if (tempFile != null && tempFile.exists()) {
@@ -648,13 +741,12 @@ public class GptUtil {
      *   - editImage：先把参考图从 OSS 下载到本服务内存，再 multipart 上传到中转站（双向传输）
      *   - editImageByUrls：直接把参考图 URL（带签名）传给中转站，让中转站自己下载（单向：本服务→中转站只有 JSON）
      * <p>
-     * 性能收益：省去本服务下载参考图 + 上传参考图到中转站两段大文件传输，预期可省 30~120 秒/任务。
-     * <p>
-     * 要求：
-     *   1. 中转站必须支持 multipart form 字段传 URL（参考 expandImage 中的 mask 字段）
-     *   2. 传入的 URL 必须可被中转站访问（OSS 私有 bucket 需要先签名）
+     * <b>实测结论（2026-12）：中转站（new-api）不支持该方式</b>，form 中直接传 URL 的 image 字段会返回
+     * 500 {"code":"convert_request_failed","message":"failed to parse multipart form"}。
+     * 因此素材生成等链路请统一使用 {@link #editImage(List, String, String, String, Integer)}（multipart 文件方式）。
+     * 本方法保留，等中转站支持后再启用。
      *
-     * @param imageUrls   参考图的 OSS 签名 URL 列表（中转站可直接下载的 URL）
+     * @param imageUrls   参考图的 OSS 签名 URL 列表（需中转站可直接下载）
      * @param prompt      编辑提示词
      * @param size        图片尺寸
      * @param modelParam  使用的模型（可选）
@@ -666,50 +758,21 @@ public class GptUtil {
             throw new IllegalArgumentException("imageUrls 不能为空");
         }
         try {
-            String fullUrl = apiUrl + "/v1/images/edits";
-            String effectiveModel = getEffectiveModel(modelParam, size);
-            String effectiveApiKey = getApiKeyBySizeAndModel(size, modelParam);
-            HttpRequest request = HttpRequest.post(fullUrl)
-                    .header("Authorization", "Bearer " + effectiveApiKey)
-                    .form("model", effectiveModel)
-                    .form("prompt", prompt)
-                    .timeout(30 * 60 * 1000);
-
-            // 直接把 URL 作为 image 字段传给中转站（参考 expandImage 中 mask 的传法）。
-            // 多张参考图用 image[] 形式提交。
-            for (String imageUrl : imageUrls) {
-                request.form("image", imageUrl);
-            }
-
-            if (size != null && !size.isEmpty()) {
-                request.form("size", size);
-            }
-
-            if (n != null && n > 1) {
-                request.form("n", n);
-            }
-
-            HttpResponse response = request.executeAsync();
             try {
-                int status = response.getStatus();
-                log.info("GPT image edit (url-mode) API response status: {}", status);
-
-                if (!response.isOk()) {
-                    log.error("GPT image edit (url-mode) error: status={}, body={}", status, readErrorBody(response));
-                    throw new RuntimeException("图像编辑失败: " + status);
+                return executeImageEditByUrls(buildImageEditRequest(prompt, size, modelParam, n, true),
+                        imageUrls, "image edit (url-mode)");
+            } catch (GptImageApiException e) {
+                if (isRetryableStatus(e)) {
+                    // 中转站不支持 response_format=b64_json，去掉该参数重试一次
+                    log.warn("中转站拒绝 response_format=b64_json（status={}），去掉该参数重试", e.getStatus());
+                    return executeImageEditByUrls(buildImageEditRequest(prompt, size, modelParam, n, false),
+                            imageUrls, "image edit (url-mode, fallback)");
                 }
-                List<ImagePayload> payloads = GptImageResponseParser.parse(response.bodyStream(), "image/png");
-                if (!payloads.isEmpty()) {
-                    return payloads;
-                }
-                log.error("GPT image edit (url-mode) unexpected response: no image found");
-                throw new RuntimeException("图像编辑失败，API返回异常");
-            } finally {
-                response.close();
+                throw e;
             }
-        } catch (Exception e) {
-            log.error("GPT image edit (url-mode) failed: {}", e.getMessage());
-            throw new RuntimeException("图像编辑失败: " + e.getMessage());
+        } catch (IOException e) {
+            log.error("GPT image edit (url-mode) API IO error: {}", e.getMessage());
+            throw new GptImageApiException("图像编辑请求失败: " + e.getMessage(), -1);
         }
     }
 

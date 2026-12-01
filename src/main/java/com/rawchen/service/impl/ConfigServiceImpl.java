@@ -115,5 +115,10 @@ public class ConfigServiceImpl extends ServiceImpl<SysConfigMapper, SysConfig> i
         if (getConfigValue("show_pricing") == null) {
             setConfig("show_pricing", "false", "boolean", "是否在首页显示充值定价模块（true显示，false隐藏）");
         }
+        if (getConfigValue("material_thumb_oss_process") == null) {
+            setConfig("material_thumb_oss_process", "?x-oss-process=style/compress", "string",
+                    "素材缩略图（预览图）使用的 OSS 图片处理参数，追加在原图URL后；原图URL不追加。"
+                            + "依赖 OSS 桶中同名图片样式，需在 OSS 控制台自行添加");
+        }
     }
 }

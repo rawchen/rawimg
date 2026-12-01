@@ -54,6 +54,19 @@ html, body, #root {
   padding: 8px 16px !important;
 }
 
+/* 素材管理列表：进一步压缩行高与分页区，避免 10 行时页面出现纵向滚动条 */
+.material-table .ant-table-tbody > tr > td {
+  padding: 4px 12px !important;
+}
+
+.material-table .ant-table-thead > tr > th {
+  padding: 6px 12px !important;
+}
+
+.material-table .ant-pagination {
+  margin: 12px 0 !important;
+}
+
 @layer base {
   :root {
     --radius: 0.5rem;

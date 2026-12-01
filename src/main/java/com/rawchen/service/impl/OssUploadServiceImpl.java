@@ -19,7 +19,7 @@ import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.Base64;
 import java.util.Date;
-import java.util.Random;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -379,19 +379,23 @@ public class OssUploadServiceImpl implements OssUploadService {
     }
 
     /**
-     * 生成唯一文件名：年月日时分秒_两位随机数字.jpg
+     * 生成唯一文件名：年月日时分秒毫秒_四位随机数字.jpg
      */
     public static String generateFileName() {
         return generateFileNameWithExtension(".jpg");
     }
 
     /**
-     * 生成唯一文件名：年月日时分秒_两位随机数字.扩展名
+     * 生成唯一文件名：年月日时分秒毫秒_四位随机数字.扩展名
+     * <p>
+     * 注意：必须包含毫秒级时间戳 + 足够随机的后缀。
+     * 同一秒内并发上传多个文件时，秒级时间戳 + 两位随机数会产生同名文件，
+     * 导致后上传的图片覆盖先上传的图片（前端预览时表现为多个文件指向同一个 URL）。
      */
     public static String generateFileNameWithExtension(String extension) {
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMddHHmmss");
-        String timestamp = sdf.format(new java.util.Date());
-        String random = String.format("%02d", new Random().nextInt(100));
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMddHHmmssSSS");
+        String timestamp = sdf.format(new Date());
+        String random = String.format("%04d", ThreadLocalRandom.current().nextInt(10000));
         return timestamp + "_" + random + extension;
     }
 }

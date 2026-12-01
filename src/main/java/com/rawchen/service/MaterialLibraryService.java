@@ -44,13 +44,6 @@ public interface MaterialLibraryService {
     List<MaterialAsset> listByIds(List<Long> ids);
 
     /**
-     * 批量新增或更新（按 libraryType + sourceId 判重）
-     *
-     * @return 新增条数
-     */
-    int upsertBatch(List<MaterialAsset> assets);
-
-    /**
      * 新增或更新素材（id 为空则新增）
      */
     boolean saveAsset(MaterialAsset asset);
