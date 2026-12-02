@@ -110,9 +110,9 @@ const categoriesOfGroup = (categories: MaterialCategory[], groupType: string) =>
 
 /** AI 生成目标（与后端 MaterialAiGenerateService 保持一致） */
 const AI_TARGET_OPTIONS = [
-  { value: 'portrait', label: '人物素材库（人脸）' },
-  { value: 'costume', label: '服装素材库（写实）' },
-  { value: 'pose', label: '姿态库' },
+  { value: 'portrait', label: '人物' },
+  { value: 'costume', label: '服装' },
+  { value: 'pose', label: '姿态' },
 ];
 
 /** AI 生成尺寸（按素材类型固定，不可选） */
