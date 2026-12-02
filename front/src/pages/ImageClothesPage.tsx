@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { message, Spin, Modal, Image, Pagination, Empty, Select } from 'antd';
+import { message, Spin, Modal, Pagination, Empty, Select } from 'antd';
 import {
   CloudUploadOutlined,
   DownloadOutlined,
@@ -13,6 +13,7 @@ import {
   ThunderboltOutlined,
   CaretRightOutlined,
   CaretDownOutlined,
+  EyeOutlined,
 } from '@ant-design/icons';
 import { userApi, ImageTaskRecord, imageClothesApi, modelPriceApi, balanceApi, BalanceStats, materialApi, MaterialAsset, MaterialStyle } from '@/api';
 import demoImage from '@/assets/image-clothes/1.jpg';
@@ -21,6 +22,9 @@ import { addOssThumbnailStyle } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
 import { AuthModal } from '@/components/auth/AuthModal';
 import { MaterialPickerModal, MaterialGroupType } from '@/components/material/MaterialPickerModal';
+import useFancybox from '@/hooks/useFancybox';
+import { Fancybox } from '@fancyapps/ui';
+import '@fancyapps/ui/dist/fancybox/fancybox.css';
 
 // 页面标题闪烁 hook
 function useTitleFlash() {
@@ -126,6 +130,7 @@ const getEffectiveModelCode = (model: string, resolution: string): string => {
 export function ImageClothesPage() {
   const { startFlash } = useTitleFlash();
   const { isAuthenticated } = useAuth();
+  const [fancyboxRef] = useFancybox();
 
   // 人物图片状态
   const [personImage, setPersonImage] = useState<string | null>(null);
@@ -542,6 +547,32 @@ export function ImageClothesPage() {
     return 'https://' + url;
   };
 
+  // 打开 Fancybox 灯箱预览（与 AI 图像创作页面一致）
+  const openLightbox = (src: string | null | undefined) => {
+    if (!src) return;
+    Fancybox.show(
+      [
+        {
+          src,
+          type: 'image' as const,
+        },
+      ],
+      {
+        Carousel: {
+          Thumbs: {
+            type: 'classic' as const,
+            Carousel: {
+              vertical: true,
+              center: (ref: any) => {
+                return ref.getTotalSlideDim() > ref.getViewportDim();
+              },
+            },
+          },
+        },
+      }
+    );
+  };
+
   const formatDate = (dateStr: string | null | undefined): string => {
     if (!dateStr) return '-';
     const date = new Date(dateStr);
@@ -593,7 +624,7 @@ export function ImageClothesPage() {
 
         <div className="flex flex-col lg:flex-row gap-6 lg:gap-8">
           {/* 左侧展示区域 */}
-          <div className="lg:w-[70%]">
+          <div className="lg:w-[70%]" ref={fancyboxRef}>
             {/* 结果图展示 */}
             <div
               className="relative w-full rounded-2xl overflow-hidden bg-gray-200 shadow-lg select-none"
@@ -602,12 +633,23 @@ export function ImageClothesPage() {
               {resultImage ? (
                 // 显示结果图
                 <>
-                  <img
-                    src={resultImage}
-                    alt="换装结果"
-                    className="w-full h-full object-contain bg-white"
-                    draggable={false}
-                  />
+                  <div
+                    className="absolute inset-0 cursor-zoom-in group"
+                    onClick={() => openLightbox(ensureHttpsUrl(resultImage))}
+                  >
+                    <img
+                      src={resultImage}
+                      alt="换装结果"
+                      className="w-full h-full object-contain bg-white"
+                      draggable={false}
+                    />
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+                      <span className="bg-white/90 text-gray-800 text-sm px-3 py-1.5 rounded-lg flex items-center gap-1.5">
+                        <EyeOutlined />
+                        点击预览大图
+                      </span>
+                    </div>
+                  </div>
                   <div className="absolute top-3 right-3 bg-purple-500 text-white text-xs px-2 py-1 rounded z-10">
                     换装结果
                   </div>
@@ -615,12 +657,23 @@ export function ImageClothesPage() {
               ) : (
                 // 生成成功前统一显示示例图（不预览上传的人物图）
                 <>
-                  <img
-                    src={demoImage}
-                    alt="示例"
-                    className="absolute inset-0 w-full h-full object-contain bg-white"
-                    draggable={false}
-                  />
+                  <div
+                    className="absolute inset-0 cursor-zoom-in group"
+                    onClick={() => openLightbox(demoImage)}
+                  >
+                    <img
+                      src={demoImage}
+                      alt="示例"
+                      className="w-full h-full object-contain bg-white"
+                      draggable={false}
+                    />
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+                      <span className="bg-white/90 text-gray-800 text-sm px-3 py-1.5 rounded-lg flex items-center gap-1.5">
+                        <EyeOutlined />
+                        点击预览大图
+                      </span>
+                    </div>
+                  </div>
                   <div className="absolute top-3 right-3 bg-purple-500 text-white text-xs px-2 py-1 rounded z-10">
                     示例
                   </div>
@@ -1180,24 +1233,21 @@ export function ImageClothesPage() {
           <div>
             {selectedHistory.resultImageUrl && (
               <div className="relative mb-4 flex justify-center">
-                <Image
+                <img
                   src={ensureHttpsUrl(selectedHistory.resultImageUrl) || ''}
                   alt="生成结果"
-                  className="rounded-lg"
-                  style={{ maxHeight: 400, objectFit: 'contain' }}
-                  preview={{
-                    mask: <div className="text-white">点击预览大图</div>,
-                  }}
+                  className="max-h-[400px] object-contain rounded-lg cursor-zoom-in"
+                  onClick={() => openLightbox(ensureHttpsUrl(selectedHistory.resultImageUrl))}
                 />
                 {selectedHistory.originalImageUrl && (
-                  <div className="absolute bottom-4 right-4 w-24 h-24 rounded-lg border-2 border-white shadow-lg overflow-hidden">
-                    <Image
+                  <div
+                    className="absolute bottom-4 right-4 w-24 h-24 rounded-lg border-2 border-white shadow-lg overflow-hidden cursor-zoom-in"
+                    onClick={() => openLightbox(ensureHttpsUrl(selectedHistory.originalImageUrl))}
+                  >
+                    <img
                       src={ensureHttpsUrl(selectedHistory.originalImageUrl) || ''}
                       alt="原图"
                       className="w-full h-full object-cover"
-                      preview={{
-                        mask: <div className="text-white text-xs">预览</div>,
-                      }}
                     />
                   </div>
                 )}
