@@ -3,6 +3,7 @@ package com.rawchen.service;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rawchen.entity.MaterialAsset;
+import com.rawchen.vo.MaterialSceneVO;
 import com.rawchen.vo.MaterialStyleVO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -17,7 +18,7 @@ import java.util.Map;
 /**
  * 换装提示词拼接服务
  * <p>
- * 负责：换装风格定义（供前端下拉框使用）+ 三参考图（人物/服装/姿态）提示词模板拼接。
+ * 负责：换装画面风格 + 地点背景定义（供前端两个下拉框使用）+ 三参考图（人物/服装/姿态）提示词模板拼接。
  * 提示词模板形如：
  * <pre>
  * 请根据提供的 3 张参考图，生成一张完整的真实人物照片：
@@ -25,10 +26,14 @@ import java.util.Map;
  * • 服装：让人物穿上图2中展示的整套服装和配饰（参考名称：……），每件单品的颜色、款式、面料与配饰都以图2为准，名称仅作辅助说明。
  * • 姿势：按照图3中人体模型的动作和镜头角度摆姿势（站立・单手抚后脑，正面）；……
  * • 风格：写实商业摄影级质感，85mm 人像镜头，……
+ * • 背景：干净纯白无缝影棚背景，……
  * 画面中没有任何文字、标志或水印。
  * </pre>
  * <p>
- * 当选择「无预设（跟随参考图）」时，不追加「• 风格：」段落，整体画风完全跟随参考图。
+ * 「画面风格」与「地点背景」相互独立：风格只描述画风/质感，背景只描述拍摄地点。
+ * <p>
+ * 当风格选择「无预设（跟随参考图）」时，不追加「• 风格：」段落，整体画风完全跟随参考图；
+ * 当背景选择「跟随参考图」时，不追加「• 背景：」段落。
  */
 @Slf4j
 @Service
@@ -42,6 +47,11 @@ public class ClothesPromptService {
     private static final List<MaterialStyleVO> STYLES = buildStyles();
 
     /**
+     * 地点背景定义（有序，前端按此顺序展示下拉框，第一项为「跟随参考图」）
+     */
+    private static final List<MaterialSceneVO> SCENES = buildScenes();
+
+    /**
      * 默认风格
      */
     public static final String DEFAULT_STYLE_CODE = "realistic_portrait";
@@ -50,6 +60,16 @@ public class ClothesPromptService {
      * 无预设（跟随参考图）编码：不追加风格描述，画风跟随参考图
      */
     public static final String NO_STYLE_CODE = "none";
+
+    /**
+     * 默认地点背景：纯白影棚
+     */
+    public static final String DEFAULT_SCENE_CODE = "studio";
+
+    /**
+     * 跟随参考图背景编码：不追加背景描述，背景跟随参考图
+     */
+    public static final String NO_SCENE_CODE = "none";
 
     /**
      * 获取全部风格
@@ -87,19 +107,64 @@ public class ClothesPromptService {
     }
 
     /**
+     * 获取全部地点背景
+     */
+    public List<MaterialSceneVO> listScenes() {
+        List<MaterialSceneVO> result = new ArrayList<>(SCENES.size());
+        for (MaterialSceneVO scene : SCENES) {
+            MaterialSceneVO copy = new MaterialSceneVO();
+            copy.setCode(scene.getCode());
+            copy.setName(scene.getName());
+            copy.setScenePrompt(scene.getScenePrompt());
+            result.add(copy);
+        }
+        return result;
+    }
+
+    /**
+     * 根据编码获取地点背景，未知编码回退到默认背景（纯白影棚）
+     */
+    public MaterialSceneVO getScene(String code) {
+        if (StringUtils.hasText(code)) {
+            for (MaterialSceneVO scene : SCENES) {
+                if (scene.getCode().equals(code)) {
+                    return scene;
+                }
+            }
+        }
+        for (MaterialSceneVO scene : SCENES) {
+            if (DEFAULT_SCENE_CODE.equals(scene.getCode())) {
+                return scene;
+            }
+        }
+        return SCENES.get(0);
+    }
+
+    /**
+     * 拼接最终提示词（不带地点背景，背景跟随参考图）
+     */
+    public String buildPrompt(String styleCode, MaterialAsset person, MaterialAsset costume, MaterialAsset pose) {
+        return buildPrompt(styleCode, NO_SCENE_CODE, person, costume, pose);
+    }
+
+    /**
      * 拼接最终提示词
      *
      * @param styleCode 风格编码
+     * @param sceneCode 地点背景编码
      * @param person   人物素材（可为 null，表示用户自己上传的人物图）
      * @param costume  服装素材（可为 null）
      * @param pose     姿态素材（可为 null）
      * @return 最终提示词
      */
-    public String buildPrompt(String styleCode, MaterialAsset person, MaterialAsset costume, MaterialAsset pose) {
+    public String buildPrompt(String styleCode, String sceneCode, MaterialAsset person, MaterialAsset costume, MaterialAsset pose) {
         MaterialStyleVO style = getStyle(styleCode);
+        MaterialSceneVO scene = getScene(sceneCode);
         boolean realistic = Boolean.TRUE.equals(style.getRealistic());
         // 无预设：画风完全跟随参考图，不追加风格段落
         boolean noPreset = NO_STYLE_CODE.equals(style.getCode());
+        // 跟随参考图背景：不追加背景段落
+        boolean noScene = NO_SCENE_CODE.equals(scene.getCode());
 
         StringBuilder sb = new StringBuilder();
 
@@ -148,6 +213,11 @@ public class ClothesPromptService {
         // ---------- 风格（无预设时不追加） ----------
         if (!noPreset && StringUtils.hasText(style.getStylePrompt())) {
             sb.append("• 风格：").append(style.getStylePrompt()).append("\n");
+        }
+
+        // ---------- 地点背景（跟随参考图时不追加） ----------
+        if (!noScene && StringUtils.hasText(scene.getScenePrompt())) {
+            sb.append("• 背景：").append(scene.getScenePrompt()).append("\n");
         }
 
         // ---------- 结尾 ----------
@@ -247,7 +317,7 @@ public class ClothesPromptService {
         styles.add(style("realistic_portrait", "写实人像写真", true,
                 "写实商业摄影级质感，85mm 人像镜头，自然柔和光影，真实肌肤纹理与织物细节，8k 高清画质。 人物比例协调，手部与五官自然，光影统一。"));
         styles.add(style("magazine", "日韩杂志画报", true,
-                "日韩时尚穿搭杂志画报风格，干净极简摄影棚背景，高级色调，突出人物颜值与服装剪裁。 人物比例协调，手部与五官自然，光影统一。"));
+                "日韩时尚穿搭杂志画报风格，高级色调与杂志级调色，突出人物颜值与服装剪裁。 人物比例协调，手部与五官自然，光影统一。"));
         styles.add(style("film_retro", "复古胶片写真", true,
                 "35mm 富士胶片摄影质感，轻微胶片颗粒，柔和复古暖调，自然街拍光影与电影呼吸感。 人物比例协调，手部与五官自然，光影统一。"));
         styles.add(style("game_2_5d", "2.5D 游戏原画立绘", false,
@@ -261,13 +331,64 @@ public class ClothesPromptService {
         styles.add(style("game_3d", "3D 次世代角色渲染", false,
                 "Unreal Engine 5 / Octane Render 次世代 3D 角色渲染，细腻次表面散射肌肤材质，电影级布光。 人物比例协调，手部与五官自然，光影统一。"));
         styles.add(style("figure_3d", "3D 潮玩手办质感", false,
-                "高品质 PVC 涂装完成品手办质感，柔和摄影棚柔光箱布光，精致材质高光与微距景深。 人物比例协调，手部与五官自然，光影统一。"));
+                "高品质 PVC 涂装完成品手办质感，柔和柔光箱布光，精致材质高光与微距景深。 人物比例协调，手部与五官自然，光影统一。"));
         styles.add(style("cyberpunk", "赛博朋克霓虹", false,
-                "赛博朋克科幻视觉风格，雨夜霓虹冷暖双色轮廓光，未来感材质反光与电影级氛围。 人物比例协调，手部与五官自然，光影统一。"));
-        styles.add(style("character_sheet", "角色设定集立绘（纯白底）", false,
-                "标准角色设定集全身立绘，纯白干净无杂物背景，均匀漫反射布光，清晰展示全身服装结构与配饰细节。 人物比例协调，手部与五官自然，光影统一。"));
+                "赛博朋克科幻视觉风格，霓虹冷暖双色轮廓光，未来感材质反光与电影级氛围。 人物比例协调，手部与五官自然，光影统一。"));
+        styles.add(style("character_sheet", "角色设定集立绘", false,
+                "标准角色设定集全身立绘构图，均匀漫反射布光，清晰展示全身服装结构与配饰细节。 人物比例协调，手部与五官自然，光影统一。"));
 
         return styles;
+    }
+
+    /**
+     * 构建地点背景定义（有序，前端按此顺序展示下拉框，第一项为「跟随参考图」）
+     */
+    private static List<MaterialSceneVO> buildScenes() {
+        List<MaterialSceneVO> scenes = new ArrayList<>();
+
+        // 第一项：跟随参考图，不追加背景描述
+        scenes.add(scene(NO_SCENE_CODE, "跟随参考图", ""));
+
+        scenes.add(scene("studio", "纯白影棚",
+                "干净纯白无缝影棚背景，柔和均匀的漫射布光，背景无任何杂物，完整突出服装剪裁与面料细节。"));
+        scenes.add(scene("studio_gray", "高级灰影棚",
+                "高级浅灰无缝影棚背景，自上而下的柔和渐变光影，极简高级质感，无杂物干扰。"));
+        scenes.add(scene("bedroom", "卧室",
+                "温馨现代卧室背景，柔和的窗边自然光，浅色床品与木质家具在浅景深中虚化，生活气息自然。"));
+        scenes.add(scene("living_room", "客厅",
+                "明亮通透的现代客厅，落地窗洒入自然光，浅色沙发与绿植在浅景深中虚化。"));
+        scenes.add(scene("cafe", "咖啡馆",
+                "温馨咖啡馆内景，暖黄吊灯与木质桌面，咖啡杯与绿植虚化为背景，午后慵懒氛围。"));
+        scenes.add(scene("flower_shop", "花店",
+                "精致花店场景，四周陈列各色鲜花与绿植，柔和暖调光线，花瓣与枝叶质感清晰。"));
+        scenes.add(scene("flower_field", "花田",
+                "大片盛开的花田背景，微风拂动的起伏花浪，柔和自然光与浅景深，人物清晰突出。"));
+        scenes.add(scene("lakeside", "湖畔",
+                "宁静湖畔景色，湖面波光与远山在浅景深中虚化，金色夕阳侧逆光勾勒人物轮廓。"));
+        scenes.add(scene("forest", "森林",
+                "阳光穿过林间形成斑驳光影，绿色植被前后虚化，空气清新通透的自然氛围。"));
+        scenes.add(scene("street", "城市街道",
+                "现代城市街道背景，午后阳光洒落，浅色建筑与街景在浅景深中虚化，真实自然的生活感。"));
+        scenes.add(scene("neon_street", "雨夜霓虹街道",
+                "雨后夜晚的街道，霓虹招牌在湿润地面反射出斑斓光影，冷暖对比强烈的电影感氛围。"));
+        scenes.add(scene("beach", "海边沙滩",
+                "海边沙滩背景，海浪与远处地平线在浅景深中虚化，柔和通透的海边日光与清爽色调。"));
+        scenes.add(scene("park", "城市公园",
+                "绿树成荫的公园小径，柔和日光穿过树叶形成光斑，空气清新通透。"));
+        scenes.add(scene("bookstore", "书店",
+                "安静温馨的书店内景，暖色书架与阅读灯，柔和光影，书页与木质细节质感真实。"));
+        scenes.add(scene("hotel_lobby", "酒店大堂",
+                "高级酒店大堂背景，通透落地窗自然光，米色石材与金属线条，优雅克制的空间层次。"));
+
+        return scenes;
+    }
+
+    private static MaterialSceneVO scene(String code, String name, String scenePrompt) {
+        MaterialSceneVO vo = new MaterialSceneVO();
+        vo.setCode(code);
+        vo.setName(name);
+        vo.setScenePrompt(scenePrompt);
+        return vo;
     }
 
     private static MaterialStyleVO style(String code, String name, boolean realistic, String stylePrompt) {

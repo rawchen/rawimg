@@ -7,6 +7,7 @@ import com.rawchen.entity.R;
 import com.rawchen.service.ClothesPromptService;
 import com.rawchen.service.MaterialLibraryService;
 import com.rawchen.vo.MaterialCategoryVO;
+import com.rawchen.vo.MaterialSceneVO;
 import com.rawchen.vo.MaterialStyleVO;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
@@ -82,7 +83,15 @@ public class MaterialLibraryController {
     }
 
     /**
-     * 提示词预览（根据素材 + 风格拼接）
+     * 换装地点背景列表（前端下拉框）
+     */
+    @GetMapping("/scenes")
+    public R<List<MaterialSceneVO>> scenes() {
+        return R.ok(clothesPromptService.listScenes());
+    }
+
+    /**
+     * 提示词预览（根据素材 + 风格 + 地点背景拼接）
      */
     @PostMapping("/prompt/preview")
     public R<PromptPreviewResponse> previewPrompt(@RequestBody PromptPreviewRequest request) {
@@ -93,7 +102,8 @@ public class MaterialLibraryController {
         MaterialAsset pose = request.getPoseAssetId() == null ? null
                 : materialLibraryService.getById(request.getPoseAssetId());
 
-        String prompt = clothesPromptService.buildPrompt(request.getStyleCode(), person, costume, pose);
+        String prompt = clothesPromptService.buildPrompt(request.getStyleCode(), request.getSceneCode(),
+                person, costume, pose);
 
         PromptPreviewResponse response = new PromptPreviewResponse();
         response.setPrompt(prompt);
@@ -112,6 +122,7 @@ public class MaterialLibraryController {
         private Long costumeAssetId;
         private Long poseAssetId;
         private String styleCode;
+        private String sceneCode;
     }
 
     /**

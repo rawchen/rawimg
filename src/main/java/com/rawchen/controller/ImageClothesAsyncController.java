@@ -151,6 +151,7 @@ public class ImageClothesAsyncController {
      * @param costumeAssetId 服装素材ID
      * @param poseAssetId    姿态素材ID
      * @param styleCode      风格编码
+     * @param sceneCode      地点背景编码
      * @param prompt         前端提示词快照（可选，最终以后端拼接结果为准）
      * @param size           图片尺寸
      * @param model          使用的模型
@@ -164,6 +165,7 @@ public class ImageClothesAsyncController {
             @RequestParam("costumeAssetId") Long costumeAssetId,
             @RequestParam("poseAssetId") Long poseAssetId,
             @RequestParam(value = "styleCode", defaultValue = "realistic_portrait") String styleCode,
+            @RequestParam(value = "sceneCode", defaultValue = "studio") String sceneCode,
             @RequestParam(value = "prompt", required = false) String prompt,
             @RequestParam(value = "size", defaultValue = "1536x864") String size,
             @RequestParam(value = "model", defaultValue = "gpt-image-2") String model,
@@ -200,7 +202,7 @@ public class ImageClothesAsyncController {
         }
 
         // ---------- 拼接提示词 ----------
-        String finalPrompt = clothesPromptService.buildPrompt(styleCode, personAsset, costumeAsset, poseAsset);
+        String finalPrompt = clothesPromptService.buildPrompt(styleCode, sceneCode, personAsset, costumeAsset, poseAsset);
 
         // ---------- 价格与余额 ----------
         BigDecimal cost = modelPriceService.getPrice(model);

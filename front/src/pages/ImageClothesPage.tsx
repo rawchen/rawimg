@@ -15,7 +15,7 @@ import {
   CaretDownOutlined,
   EyeOutlined,
 } from '@ant-design/icons';
-import { userApi, ImageTaskRecord, imageClothesApi, modelPriceApi, balanceApi, BalanceStats, materialApi, MaterialAsset, MaterialStyle } from '@/api';
+import { userApi, ImageTaskRecord, imageClothesApi, modelPriceApi, balanceApi, BalanceStats, materialApi, MaterialAsset, MaterialStyle, MaterialScene } from '@/api';
 import demoImage from '@/assets/image-clothes/1.jpg';
 import rmbCircle from '@/assets/media/rmb-circle.svg';
 import { addOssThumbnailStyle } from '@/lib/utils';
@@ -147,6 +147,8 @@ export function ImageClothesPage() {
   const [poseAsset, setPoseAsset] = useState<MaterialAsset | null>(null);
   const [styles, setStyles] = useState<MaterialStyle[]>([]);
   const [styleCode, setStyleCode] = useState('realistic_portrait');
+  const [scenes, setScenes] = useState<MaterialScene[]>([]);
+  const [sceneCode, setSceneCode] = useState('studio');
   const [previewPrompt, setPreviewPrompt] = useState('');
   const [promptLoading, setPromptLoading] = useState(false);
   const [promptExpanded, setPromptExpanded] = useState(false);
@@ -221,7 +223,30 @@ export function ImageClothesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 素材/风格变化时刷新提示词预览
+  // 加载换装地点背景列表
+  useEffect(() => {
+    let cancelled = false;
+    const loadScenes = async () => {
+      try {
+        const list = await materialApi.scenes();
+        if (cancelled) return;
+        setScenes(list || []);
+        if (list && list.length > 0 && !list.some((s) => s.code === sceneCode)) {
+          const fallback = list.find((s) => s.code === 'studio') || list[0];
+          setSceneCode(fallback.code);
+        }
+      } catch (error) {
+        console.error('Failed to load material scenes:', error);
+      }
+    };
+    loadScenes();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 素材/风格/背景变化时刷新提示词预览
   useEffect(() => {
     if (!personAsset && !costumeAsset && !poseAsset) {
       setPreviewPrompt('');
@@ -236,6 +261,7 @@ export function ImageClothesPage() {
           costumeAssetId: costumeAsset?.id ?? null,
           poseAssetId: poseAsset?.id ?? null,
           styleCode,
+          sceneCode,
         });
         if (!cancelled) {
           setPreviewPrompt(res?.prompt || '');
@@ -251,7 +277,7 @@ export function ImageClothesPage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [personAsset, costumeAsset, poseAsset, styleCode]);
+  }, [personAsset, costumeAsset, poseAsset, styleCode, sceneCode]);
 
   // 历史记录
   const [historyModalVisible, setHistoryModalVisible] = useState(false);
@@ -450,6 +476,7 @@ export function ImageClothesPage() {
           costumeAssetId: costumeAsset!.id!,
           poseAssetId: poseAsset!.id!,
           styleCode,
+          sceneCode,
           prompt: previewPrompt || undefined,
           size: actualSize,
           model: selectedModel,
@@ -1098,17 +1125,34 @@ export function ImageClothesPage() {
                 </div>
               </div>
 
-              {/* 画面风格：标签贴左边缘，Select 贴右边缘 */}
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <span className="text-x text-gray-500 whitespace-nowrap">画面风格预设</span>
-                <Select
-                  value={styleCode}
-                  onChange={setStyleCode}
-                  size="small"
-                  className="w-[200px]"
-                  options={styles.map((s) => ({ value: s.code, label: s.name }))}
-                  placeholder="选择画面风格"
-                />
+              {/* 画面风格 + 地点背景：同一行两个下拉 */}
+              <div className="grid grid-cols-2 gap-2 mb-3">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs text-gray-500 whitespace-nowrap shrink-0" title="画面风格">
+                    风格
+                  </span>
+                  <Select
+                    value={styleCode}
+                    onChange={setStyleCode}
+                    size="small"
+                    style={{ flex: '1 1 0%', minWidth: 0, maxWidth: '100%' }}
+                    options={styles.map((s) => ({ value: s.code, label: s.name }))}
+                    placeholder="画面风格"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs text-gray-500 whitespace-nowrap shrink-0" title="地点背景">
+                    背景
+                  </span>
+                  <Select
+                    value={sceneCode}
+                    onChange={setSceneCode}
+                    size="small"
+                    style={{ flex: '1 1 0%', minWidth: 0, maxWidth: '100%' }}
+                    options={scenes.map((s) => ({ value: s.code, label: s.name }))}
+                    placeholder="地点背景"
+                  />
+                </div>
               </div>
 
               {/*<div className="grid grid-cols-3 gap-3 text-sm">*/}

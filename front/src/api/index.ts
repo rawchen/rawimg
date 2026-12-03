@@ -725,6 +725,7 @@ export const imageClothesApi = {
     costumeAssetId: number;
     poseAssetId: number;
     styleCode: string;
+    sceneCode?: string;
     prompt?: string;
     size: string;
     model?: string;
@@ -735,6 +736,7 @@ export const imageClothesApi = {
     params.append('costumeAssetId', String(data.costumeAssetId));
     params.append('poseAssetId', String(data.poseAssetId));
     params.append('styleCode', data.styleCode);
+    params.append('sceneCode', data.sceneCode || 'studio');
     if (data.prompt) params.append('prompt', data.prompt);
     params.append('size', data.size);
     params.append('model', data.model || 'gpt-image-2');
@@ -769,12 +771,17 @@ export const materialApi = {
   styles: () =>
     api.get<MaterialStyle[]>('/material-library/styles') as unknown as Promise<MaterialStyle[]>,
 
+  // 换装地点背景列表
+  scenes: () =>
+    api.get<MaterialScene[]>('/material-library/scenes') as unknown as Promise<MaterialScene[]>,
+
   // 提示词预览
   previewPrompt: (data: {
     personAssetId?: number | null;
     costumeAssetId?: number | null;
     poseAssetId?: number | null;
     styleCode?: string;
+    sceneCode?: string;
   }) =>
     api.post<{
       prompt: string;
@@ -1529,6 +1536,13 @@ export interface MaterialStyle {
   name: string;
   stylePrompt: string;
   realistic: boolean;
+}
+
+/** 换装地点背景 */
+export interface MaterialScene {
+  code: string;
+  name: string;
+  scenePrompt: string;
 }
 
 /** 素材分页响应 */
