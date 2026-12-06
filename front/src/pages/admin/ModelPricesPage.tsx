@@ -231,6 +231,7 @@ export function ModelPricesPage() {
           <Form.Item
             name="modelCode"
             label="模型代码"
+            extra="模型代码即价格点：<基础模型> 表示 1K，<基础模型>-2k 表示 2K，<基础模型>-4k 表示 4K。前台下拉按基础模型聚合展示，价格实时读取本表。"
             rules={[{ required: true, message: '请输入模型代码' }]}
           >
             <Input placeholder="如：gpt-image-2" disabled={!!editingId} />
@@ -247,6 +248,7 @@ export function ModelPricesPage() {
           <Form.Item
             name="provider"
             label="提供商"
+            extra="提供商决定模型家族：OpenAI → GPT 家族，Google → Nano 家族。"
             rules={[{ required: true, message: '请输入提供商' }]}
           >
             <Input placeholder="如：OpenAI、Google" />

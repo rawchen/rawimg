@@ -1417,11 +1417,38 @@ export const rechargeApi = {
     api.get<PageResponse<RechargeOrder>>('/recharge/orders', { params }) as unknown as Promise<PageResponse<RechargeOrder>>,
 };
 
+// 图像模型档位配置（分辨率 + 价格 + 计费模型 + 上游模型 + 密钥通道）
+export interface ImageModelOption {
+  modelCode: string;
+  modelName: string;
+  provider: string;
+  family: 'gpt' | 'nano';
+  resolution: string;
+  price: number;
+  priceModelCode: string;
+  apiModel: string;
+  keyType: string;
+  configured: boolean;
+}
+
+// 可切换的图像模型目录（数据实时来自后台 model_price 表）
+export interface ImageModelCatalogItem {
+  modelCode: string;
+  modelName: string;
+  provider: string;
+  family: 'gpt' | 'nano';
+  options: ImageModelOption[];
+}
+
 // Model Price API (Public)
 export const modelPriceApi = {
   // 获取所有启用的模型价格
   getEnabledPrices: () =>
     api.get<{ modelCode: string; modelName: string; provider: string; price: number }[]>('/public/model-prices') as unknown as Promise<{ modelCode: string; modelName: string; provider: string; price: number }[]>,
+
+  // 获取可切换的图像模型目录（前台下拉使用）
+  getCatalog: () =>
+    api.get<ImageModelCatalogItem[]>('/public/model-prices/catalog') as unknown as Promise<ImageModelCatalogItem[]>,
 
   // 获取指定模型的价格
   getPrice: (modelCode: string) =>

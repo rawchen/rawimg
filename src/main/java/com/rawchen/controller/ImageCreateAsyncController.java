@@ -4,16 +4,15 @@ import com.alibaba.fastjson.JSON;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.rawchen.entity.ConsumeLog;
 import com.rawchen.entity.ImageTask;
-import com.rawchen.entity.ModelPrice;
 import com.rawchen.entity.R;
 import com.rawchen.entity.SysUser;
+import com.rawchen.dto.ImageModelOption;
 import com.rawchen.service.AsyncImageTaskExecutor;
 import com.rawchen.service.ConsumeLogService;
+import com.rawchen.service.ImageModelResolver;
 import com.rawchen.service.ImageTaskRejectHandler;
 import com.rawchen.service.ImageTaskService;
-import com.rawchen.service.ModelPriceService;
 import com.rawchen.service.UserBalanceService;
-import com.rawchen.util.GptUtil;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,9 +36,9 @@ public class ImageCreateAsyncController {
     private final ImageTaskService imageTaskService;
     private final AsyncImageTaskExecutor asyncImageTaskExecutor;
     private final UserBalanceService userBalanceService;
-    private final ModelPriceService modelPriceService;
     private final ConsumeLogService consumeLogService;
     private final ImageTaskRejectHandler imageTaskRejectHandler;
+    private final ImageModelResolver imageModelResolver;
 
     /**
      * 异步创建图片 - 纯文字生成或带参考图编辑
@@ -80,12 +79,12 @@ public class ImageCreateAsyncController {
             }
         }
 
-        // 根据分辨率计算实际使用的模型代码（用于价格查询）
-        String effectiveModelCode = GptUtil.getEffectiveModelCode(model, size);
+        // 解析该模型在当前分辨率下的价格点（价格模型代码 / 上游模型 / 密钥通道均由数据库配置驱动）
+        ImageModelOption modelOption = imageModelResolver.resolve(model, size);
 
         // 获取模型价格并检查余额
-        BigDecimal baseCost = modelPriceService.getPrice(effectiveModelCode);
-        if (baseCost.compareTo(BigDecimal.ZERO) == 0) {
+        BigDecimal baseCost = modelOption.getPrice();
+        if (baseCost == null || baseCost.compareTo(BigDecimal.ZERO) == 0) {
             return R.badRequest("未配置该模型的价格: " + model);
         }
 
@@ -118,9 +117,8 @@ public class ImageCreateAsyncController {
         imageTaskService.save(task);
 
         // 创建消费日志
-        ModelPrice price = modelPriceService.getByModelCode(effectiveModelCode);
-        consumeLogService.createLog(user.getId(), taskId, "create", effectiveModelCode,
-                price != null ? price.getModelName() : model, size, cost);
+        consumeLogService.createLog(user.getId(), taskId, "create", modelOption.getPriceModelCode(),
+                modelOption.getModelName() != null ? modelOption.getModelName() : model, size, cost);
 
         // 异步执行任务（队列满时立即拒绝并退还费用，绝不让 HTTP 线程代跑）
         try {

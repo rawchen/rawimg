@@ -4,7 +4,10 @@ import cn.hutool.core.io.FileUtil;
 import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
 import com.alibaba.fastjson.JSONObject;
+import com.rawchen.dto.ImageModelOption;
+import com.rawchen.service.ImageModelResolver;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -20,7 +23,10 @@ import java.util.List;
  */
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class GptUtil {
+
+    private final ImageModelResolver imageModelResolver;
 
     @Value("${gpt.image.api-url}")
     private String apiUrl;
@@ -35,156 +41,25 @@ public class GptUtil {
     private String model;
 
     /**
-     * 判断尺寸是否为高分辨率(2K/4K)
-     */
-    private boolean isHighResolution(String size) {
-        if (size == null || size.isEmpty()) {
-            return false;
-        }
-        try {
-            String[] parts = size.split("x");
-            if (parts.length == 2) {
-                int width = Integer.parseInt(parts[0]);
-                int height = Integer.parseInt(parts[1]);
-                // 2K: 2560x1440, 4K: 3840x2160 等高分辨率
-                return width >= 2048 || height >= 2048;
-            }
-        } catch (NumberFormatException ignored) {
-        }
-        return false;
-    }
-
-    /**
-     * 判断是否为2K分辨率
-     */
-    private boolean is2K(String size) {
-        if (size == null || size.isEmpty()) return false;
-        try {
-            String[] parts = size.split("x");
-            if (parts.length == 2) {
-                int width = Integer.parseInt(parts[0]);
-                int height = Integer.parseInt(parts[1]);
-                return (width == 2560 && height == 1440) || (width == 1440 && height == 2560);
-            }
-        } catch (NumberFormatException ignored) {}
-        return false;
-    }
-
-    /**
-     * 判断是否为4K分辨率
-     */
-    private boolean is4K(String size) {
-        if (size == null || size.isEmpty()) return false;
-        try {
-            String[] parts = size.split("x");
-            if (parts.length == 2) {
-                int width = Integer.parseInt(parts[0]);
-                int height = Integer.parseInt(parts[1]);
-                return (width == 3840 && height == 2160) || (width == 2160 && height == 3840);
-            }
-        } catch (NumberFormatException ignored) {}
-        return false;
-    }
-
-    /**
-     * 判断是否为nano模型
-     */
-    private boolean isNanoModel(String modelParam) {
-        if (modelParam == null) return false;
-        return modelParam.startsWith("gemini") || modelParam.startsWith("nano");
-    }
-
-    /**
-     * 获取实际的模型名称（nano模型根据分辨率调整）
+     * 获取实际请求上游的模型名（由数据库配置驱动：GPT 家族不带分辨率后缀，Nano 家族带后缀）
      */
     private String getEffectiveModel(String modelParam, String size) {
-        if (modelParam == null) return model;
-        if (!isNanoModel(modelParam)) return modelParam;
+        if (modelParam == null || modelParam.isEmpty()) return model;
 
-        // nano模型根据分辨率调整模型名
-        if (is4K(size)) {
-            return "gemini-3.1-flash-image-preview-4k";
-        } else if (is2K(size)) {
-            return "gemini-3.1-flash-image-preview-2k";
+        ImageModelOption option = imageModelResolver.resolve(modelParam, size);
+        if (option.getApiModel() != null && !option.getApiModel().isEmpty()) {
+            return option.getApiModel();
         }
-        return "gemini-2.5-flash-image";
-    }
-
-    /**
-     * 根据模型和分辨率获取用于价格查询的模型代码（公共静态方法）
-     * 用于前端和后端统一计算实际使用的模型
-     */
-    public static String getEffectiveModelCode(String model, String size) {
-        if (model == null) return "gpt-image-2";
-
-        // gpt-image-2 根据分辨率返回不同价格模型
-        if (model.equals("gpt-image-2")) {
-            if (size != null) {
-                if (is4KStatic(size)) {
-                    return "gpt-image-2-4k";
-                } else if (is2KStatic(size)) {
-                    return "gpt-image-2-2k";
-                }
-            }
-            return "gpt-image-2";
-        }
-
-        // nano 模型根据分辨率调整
-        if (model.equals("gemini-2.5-flash-image")) {
-            if (size != null) {
-                if (is4KStatic(size)) {
-                    return "gemini-3.1-flash-image-preview-4k";
-                } else if (is2KStatic(size)) {
-                    return "gemini-3.1-flash-image-preview-2k";
-                }
-            }
-            return "gemini-2.5-flash-image";
-        }
-
-        return model;
-    }
-
-    /**
-     * 静态方法：判断是否为4K分辨率
-     */
-    private static boolean is4KStatic(String size) {
-        if (size == null || size.isEmpty()) return false;
-        try {
-            String[] parts = size.split("x");
-            if (parts.length == 2) {
-                int width = Integer.parseInt(parts[0]);
-                int height = Integer.parseInt(parts[1]);
-                return (width == 3840 && height == 2160) || (width == 2160 && height == 3840);
-            }
-        } catch (NumberFormatException ignored) {}
-        return false;
-    }
-
-    /**
-     * 静态方法：判断是否为2K分辨率
-     */
-    private static boolean is2KStatic(String size) {
-        if (size == null || size.isEmpty()) return false;
-        try {
-            String[] parts = size.split("x");
-            if (parts.length == 2) {
-                int width = Integer.parseInt(parts[0]);
-                int height = Integer.parseInt(parts[1]);
-                return (width == 2560 && height == 1440) || (width == 1440 && height == 2560);
-            }
-        } catch (NumberFormatException ignored) {}
-        return false;
+        return modelParam;
     }
 
     /**
      * 根据尺寸和模型获取对应的API Key
-     * nano模型始终使用默认apiKey，其他模型高分辨率使用apiKeyHr
+     * Nano 家族始终使用默认apiKey，GPT 家族高分辨率使用apiKeyHr
      */
     private String getApiKeyBySizeAndModel(String size, String modelParam) {
-        if (isNanoModel(modelParam)) {
-            return apiKey; // nano模型始终使用默认key
-        }
-        return isHighResolution(size) ? apiKeyHr : apiKey;
+        ImageModelOption option = imageModelResolver.resolve(modelParam, size);
+        return ImageModelResolver.KEY_TYPE_HR.equals(option.getKeyType()) ? apiKeyHr : apiKey;
     }
 
     @Value("${oss.custom-domain:cdn.rawchen.com}")

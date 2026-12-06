@@ -1,7 +1,9 @@
 package com.rawchen.controller;
 
+import com.rawchen.dto.ImageModelCatalogItem;
 import com.rawchen.entity.ModelPrice;
 import com.rawchen.entity.R;
+import com.rawchen.service.ImageModelResolver;
 import com.rawchen.service.ModelPriceService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -22,6 +24,8 @@ public class ModelPricePublicController {
 
     private final ModelPriceService modelPriceService;
 
+    private final ImageModelResolver imageModelResolver;
+
     /**
      * 获取所有启用的模型价格（前端显示用）
      */
@@ -39,6 +43,16 @@ public class ModelPricePublicController {
         }).collect(Collectors.toList());
 
         return R.ok(result);
+    }
+
+    /**
+     * 获取可切换的图像模型目录（前台下拉使用，数据实时来自 model_price 表）
+     * <p>
+     * 返回每个可选模型在各分辨率档位（1K/2K/4K）下的价格、计费模型代码、上游模型与密钥通道。
+     */
+    @GetMapping("/catalog")
+    public R<List<ImageModelCatalogItem>> getCatalog() {
+        return R.ok(imageModelResolver.buildCatalog());
     }
 
     /**
