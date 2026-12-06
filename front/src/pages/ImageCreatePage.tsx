@@ -18,7 +18,6 @@ import {
   LoadingOutlined,
   ClearOutlined,
   AppstoreOutlined,
-  DownOutlined,
 } from "@ant-design/icons";
 import {
   imageCreateApi,
@@ -1566,18 +1565,6 @@ export function ImageCreatePage() {
                         }`}
                       />
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setModelMenuOpen((v) => !v)}
-                      title="选择模型"
-                      className={`text-[10px] leading-none transition-colors ${
-                        modelMenuOpen
-                          ? "text-orange-500"
-                          : "text-gray-400 hover:text-gray-600"
-                      }`}
-                    >
-                      <DownOutlined />
-                    </button>
 
                     {/* 模型下拉列表：模型与价格均实时来自后台配置
                         外层容器紧贴按钮（top-full）并自带透明 padding 作为缓冲带，
