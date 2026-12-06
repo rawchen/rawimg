@@ -5,7 +5,9 @@ import com.aliyun.oss.OSS;
 import com.aliyun.oss.OSSClientBuilder;
 import com.aliyun.oss.model.ObjectMetadata;
 import com.rawchen.config.OssConfig;
+import com.rawchen.service.OssStsService;
 import com.rawchen.service.OssUploadService;
+import com.rawchen.vo.OssCredential;
 import javax.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,6 +30,11 @@ import java.util.concurrent.atomic.AtomicReference;
  * 性能优化：
  * 1. OSSClient 单例化（懒加载 + 线程安全），避免每次上传都新建/销毁 client。
  * 2. 复用连接池，减少 TCP/TLS 握手开销。
+ * <p>
+ * 凭证说明：上传使用的不是配置里的长期 AK/SK，而是通过 STS AssumeRole 获取的临时凭证
+ * （带 SecurityToken）。原因是该 AK/SK 为「带策略模式」密钥，直接用它 PutObject 会返回
+ * AccessDenied：no right to access this object because of bucket acl。
+ * 凭证在 OssStsService 中缓存并自动续期，client 在凭证轮换后自动重建。
  */
 @Slf4j
 @Service
@@ -36,6 +43,8 @@ public class OssUploadServiceImpl implements OssUploadService {
 
     private final OssConfig ossConfig;
 
+    private final OssStsService ossStsService;
+
     /**
      * OSSClient 单例（懒加载，线程安全）。
      * 使用 AtomicReference + compareAndSet 实现无锁双重检查，避免 synchronized 带来的并发争用。
@@ -43,27 +52,63 @@ public class OssUploadServiceImpl implements OssUploadService {
     private final AtomicReference<OSS> ossClientRef = new AtomicReference<>();
 
     /**
-     * 获取 OSSClient 单例。第一次调用时懒加载。
+     * 当前 client 所用凭证的指纹（accessKeyId + securityToken）。
+     * STS 凭证会定期轮换，指纹变化即代表必须重建 client，否则会带上过期的 SecurityToken。
+     */
+    private volatile String clientCredentialFingerprint;
+
+    /**
+     * client 重建锁（凭证轮换时使用，正常路径不加锁）
+     */
+    private final Object clientLock = new Object();
+
+    /**
+     * 获取 OSSClient 单例。第一次调用时懒加载；凭证轮换后自动重建。
      */
     private OSS getOssClient() {
+        OssCredential credential = ossStsService.getValidCredential();
+        String fingerprint = fingerprintOf(credential);
+
         OSS client = ossClientRef.get();
+        if (client != null && !fingerprint.equals(clientCredentialFingerprint)) {
+            // 凭证已轮换，旧 client 携带的是过期 SecurityToken，必须重建
+            synchronized (clientLock) {
+                client = ossClientRef.get();
+                if (client != null && !fingerprint.equals(clientCredentialFingerprint)) {
+                    ossClientRef.set(null);
+                    clientCredentialFingerprint = null;
+                    shutdownQuietly(client);
+                    client = null;
+                }
+            }
+        }
         if (client != null) {
             return client;
         }
-        OSS newClient = createOssClient();
-        if (ossClientRef.compareAndSet(null, newClient)) {
-            log.info("OSSClient initialized: endpoint={}, bucket={}", ossConfig.getEndpoint(), ossConfig.getBucketName());
+
+        synchronized (clientLock) {
+            client = ossClientRef.get();
+            if (client != null && fingerprint.equals(clientCredentialFingerprint)) {
+                return client;
+            }
+            if (client != null) {
+                ossClientRef.set(null);
+                clientCredentialFingerprint = null;
+                shutdownQuietly(client);
+            }
+            OSS newClient = createOssClient(credential);
+            ossClientRef.set(newClient);
+            clientCredentialFingerprint = fingerprint;
+            log.info("OSSClient initialized: endpoint={}, bucket={}, sts={}",
+                    ossConfig.getEndpoint(), ossConfig.getBucketName(), credential.isTemporary());
             return newClient;
         }
-        // 并发场景下另一个线程已经初始化好了，关闭新建的实例并复用已有实例
-        newClient.shutdown();
-        return ossClientRef.get();
     }
 
     /**
-     * 创建 OSSClient 实例，统一配置连接池与超时。
+     * 创建 OSSClient 实例，统一配置连接池与超时，并绑定当前凭证。
      */
-    private OSS createOssClient() {
+    private OSS createOssClient(OssCredential credential) {
         ClientBuilderConfiguration cfg = new ClientBuilderConfiguration();
         // 长连接空闲超时（毫秒），默认 60s
         cfg.setIdleConnectionTime(60000);
@@ -73,17 +118,50 @@ public class OssUploadServiceImpl implements OssUploadService {
         cfg.setSocketTimeout(30000);
         // 重试次数
         cfg.setMaxErrorRetry(3);
-        return new OSSClientBuilder().build(
+        OSSClientBuilder builder = new OSSClientBuilder();
+        if (credential.isTemporary()) {
+            // STS 临时凭证必须带上 SecurityToken，否则 OSS 判定签名身份无权限（AccessDenied）
+            return builder.build(
+                    ossConfig.getEndpoint(),
+                    credential.getAccessKeyId(),
+                    credential.getAccessKeySecret(),
+                    credential.getSecurityToken(),
+                    cfg
+            );
+        }
+        return builder.build(
                 ossConfig.getEndpoint(),
-                ossConfig.getAccessKeyId(),
-                ossConfig.getAccessKeySecret(),
+                credential.getAccessKeyId(),
+                credential.getAccessKeySecret(),
                 cfg
         );
+    }
+
+    /**
+     * 凭证指纹：用于判断 STS 凭证是否发生轮换
+     */
+    private String fingerprintOf(OssCredential credential) {
+        if (credential == null) {
+            return "";
+        }
+        return credential.getAccessKeyId() + "|" + (credential.getSecurityToken() == null ? "" : credential.getSecurityToken());
+    }
+
+    /**
+     * 关闭 client（忽略异常）
+     */
+    private void shutdownQuietly(OSS client) {
+        try {
+            client.shutdown();
+        } catch (Exception e) {
+            log.warn("OSSClient shutdown error: {}", e.getMessage());
+        }
     }
 
     @PreDestroy
     public void destroy() {
         OSS client = ossClientRef.getAndSet(null);
+        clientCredentialFingerprint = null;
         if (client != null) {
             try {
                 client.shutdown();
@@ -121,7 +199,7 @@ public class OssUploadServiceImpl implements OssUploadService {
             return buildFullUrl(objectKey);
         } catch (Exception e) {
             log.error("Upload base64 image failed: {}", e.getMessage());
-            throw new RuntimeException("上传图片失败: " + e.getMessage());
+            throw buildUploadException(e);
         }
     }
 
@@ -138,7 +216,7 @@ public class OssUploadServiceImpl implements OssUploadService {
             return buildFullUrl(objectKey);
         } catch (Exception e) {
             log.error("Upload bytes failed: {}", e.getMessage());
-            throw new RuntimeException("上传图片失败: " + e.getMessage());
+            throw buildUploadException(e);
         }
     }
 
@@ -151,7 +229,7 @@ public class OssUploadServiceImpl implements OssUploadService {
             return buildFullUrl(objectKey);
         } catch (Exception e) {
             log.error("Upload stream failed: {}", e.getMessage());
-            throw new RuntimeException("上传图片失败: " + e.getMessage());
+            throw buildUploadException(e);
         }
     }
 
@@ -205,7 +283,7 @@ public class OssUploadServiceImpl implements OssUploadService {
             return buildFullUrl(objectKey);
         } catch (Exception e) {
             log.error("Upload from URL failed: {}", e.getMessage());
-            throw new RuntimeException("上传图片失败: " + e.getMessage());
+            throw buildUploadException(e);
         } finally {
             // 无论成功与否都必须断开连接，否则 socket 会一直挂到 GC 回收
             if (connection != null) {
@@ -246,7 +324,7 @@ public class OssUploadServiceImpl implements OssUploadService {
             return buildFullUrl(objectKey);
         } catch (Exception e) {
             log.error("Upload MultipartFile failed: {}", e.getMessage());
-            throw new RuntimeException("上传图片失败: " + e.getMessage());
+            throw buildUploadException(e);
         }
     }
 
@@ -288,7 +366,7 @@ public class OssUploadServiceImpl implements OssUploadService {
             return buildFullUrl(objectKey);
         } catch (Exception e) {
             log.error("Upload from URL failed: {}", e.getMessage());
-            throw new RuntimeException("上传图片失败: " + e.getMessage());
+            throw buildUploadException(e);
         } finally {
             // 无论成功与否都必须断开连接，否则 socket 会一直挂到 GC 回收
             if (connection != null) {
@@ -376,6 +454,23 @@ public class OssUploadServiceImpl implements OssUploadService {
         // 单例 client 复用，不再调用 shutdown
         ossClient.putObject(ossConfig.getBucketName(), objectKey, inputStream, metadata);
         log.info("Uploaded to OSS: {}", objectKey);
+    }
+
+    /**
+     * 包装上传异常。
+     * <p>
+     * OSS 权限类错误（AccessDenied）是最常见的失败原因，这里补充可操作的排查提示：
+     * 需要 RAM 角色（role-arn）的权限策略里包含 oss:PutObject，且资源覆盖目标 bucket。
+     */
+    private RuntimeException buildUploadException(Exception e) {
+        String message = e.getMessage() == null ? e.toString() : e.getMessage();
+        if (message.contains("AccessDenied") || message.contains("no right to access")) {
+            return new RuntimeException("上传图片失败: OSS 写入被拒绝（AccessDenied）。"
+                    + "请确认 RAM 角色 " + ossConfig.getRoleArn() + " 的权限策略包含 oss:PutObject，"
+                    + "资源为 acs:oss:*:*:" + ossConfig.getBucketName() + "/*，"
+                    + "且该角色的信任策略允许当前 AK 调用 sts:AssumeRole。原始错误: " + message);
+        }
+        return new RuntimeException("上传图片失败: " + message);
     }
 
     /**

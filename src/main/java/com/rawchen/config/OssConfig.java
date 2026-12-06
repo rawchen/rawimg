@@ -43,6 +43,15 @@ public class OssConfig {
     private String customDomain;
 
     /**
+     * 是否启用 STS（服务端上传走 AssumeRole 换取临时凭证）
+     * <p>
+     * 默认 true：配置的 AK/SK 是「带策略模式」的密钥，直接用它上传 OSS 会报
+     * AccessDenied（no right to access this object because of bucket acl），
+     * 必须换成角色（role-arn）下的临时凭证。
+     */
+    private Boolean stsEnabled;
+
+    /**
      * STS临时凭证有效期（秒）
      */
     private Long stsExpiration;
