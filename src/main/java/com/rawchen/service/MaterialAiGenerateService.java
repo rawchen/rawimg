@@ -174,8 +174,10 @@ public class MaterialAiGenerateService {
     private static final String ANALYSIS_SYSTEM_POSE =
             "你是时尚素材库的标签生成助手。请根据用户提供的图片，提取该人物的姿态标签。"
                     + "只输出一个 JSON 对象，不要输出任何解释文字，格式为："
-                    + "{\"pose\":\"姿态描述\",\"title\":\"中文标题\"}。"
-                    + "要求：pose 形如「侧腰S形站立」，不超过 20 字；title 与 pose 内容一致；全部使用简体中文。";
+                    + "{\"pose\":\"姿态描述\",\"title\":\"中文标题\",\"shotScale\":\"取景范围\"}。"
+                    + "要求：pose 形如「侧腰S形站立」，不超过 20 字；title 与 pose 内容一致；"
+                    + "shotScale 依据图片中人体从头顶到脚部的可见范围判断，只能取「全身」「七分身」「半身」「特写」之一；"
+                    + "全部使用简体中文。";
 
     private static final String ANALYSIS_USER_POSE =
             "请分析这张人体姿态图，给出该姿态的标签 JSON。";

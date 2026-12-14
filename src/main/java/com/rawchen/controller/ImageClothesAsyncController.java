@@ -61,7 +61,7 @@ public class ImageClothesAsyncController {
             @RequestParam("personImageUrl") String personImageUrl,
             @RequestParam("clothesImageUrls") String clothesImageUrls,
             @RequestParam("prompt") String prompt,
-            @RequestParam(value = "size", defaultValue = "1536x864") String size,
+            @RequestParam(value = "size", defaultValue = "1024x1536") String size,
             @RequestParam(value = "model", defaultValue = "gpt-image-2") String model,
             @AuthenticationPrincipal SysUser user) {
 
@@ -167,7 +167,7 @@ public class ImageClothesAsyncController {
             @RequestParam(value = "styleCode", defaultValue = "realistic_portrait") String styleCode,
             @RequestParam(value = "sceneCode", defaultValue = "living_room") String sceneCode,
             @RequestParam(value = "prompt", required = false) String prompt,
-            @RequestParam(value = "size", defaultValue = "1536x864") String size,
+            @RequestParam(value = "size", defaultValue = "1024x1536") String size,
             @RequestParam(value = "model", defaultValue = "gpt-image-2") String model,
             @AuthenticationPrincipal SysUser user) {
 

@@ -24,13 +24,17 @@ import java.util.Map;
  * 请根据提供的 3 张参考图，生成一张完整的真实人物照片：
  * • 人物：图1中的人物，保持其脸型、五官、发型（中长发）和发色一致。……
  * • 服装：让人物穿上图2中展示的整套服装和配饰（参考名称：……），每件单品的颜色、款式、面料与配饰都以图2为准，名称仅作辅助说明。
- * • 姿势：按照图3中人体模型的动作和镜头角度摆姿势（站立・单手抚后脑，正面）；……
+ * • 姿势：按照图3中人体模型的动作和镜头角度摆姿势（站立・单手抚后脑，正面）；
+ * • 景别：人物在镜头中的大小与取景范围必须与图3一致，为全身——……；
  * • 风格：写实商业摄影级质感，85mm 人像镜头，……
  * • 背景：干净纯白无缝影棚背景，……
  * 画面中没有任何文字、标志或水印。
  * </pre>
  * <p>
  * 「画面风格」与「地点背景」相互独立：风格只描述画风/质感，背景只描述拍摄地点。
+ * <p>
+ * 「景别」（人物在镜头中的大小 / 取景范围）跟随姿态参考图（图3），
+ * 依次从姿态素材的 extra.shotScale → 分类名 → 标题 中解析，解析不到时兜底为「全身」。
  * <p>
  * 当风格选择「无预设（跟随参考图）」时，不追加「• 风格：」段落，整体画风完全跟随参考图；
  * 当背景选择「跟随参考图」时，不追加「• 背景：」段落。
@@ -40,6 +44,11 @@ import java.util.Map;
 public class ClothesPromptService {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
+    /**
+     * 姿态素材 extra 中可能存放「景别」的字段名（按顺序查找）
+     */
+    private static final String[] EXTRA_SHOT_SCALE_KEYS = {"shotScale", "shot_scale", "framing", "景别"};
 
     /**
      * 风格定义（有序，前端按此顺序展示下拉框，第一项为「无预设（跟随参考图）」）
@@ -201,7 +210,19 @@ public class ClothesPromptService {
         if (poseDesc != null) {
             sb.append("（").append(poseDesc).append("）");
         }
-        sb.append("；图3只是动作示意，");
+        sb.append("；\n");
+
+        // ---------- 景别（人物在镜头中的大小，取自姿态图） ----------
+        ShotScale shotScale = resolveShotScale(pose);
+        sb.append("• 景别：人物在镜头中的大小与取景范围必须与图3完全一致，为")
+                .append(shotScale.getLabel())
+                .append("——")
+                .append(shotScale.getPrompt())
+                .append("；")
+                .append(shotScale.getForbidden())
+                .append("；\n");
+
+        sb.append("图3只用于确定人物的动作、姿态与取景范围（景别），不决定人物长相；");
         if (noPreset) {
             sb.append("最终画面中的人物以图1的形象为准，穿着图2的服装。\n");
         } else if (realistic) {
@@ -280,6 +301,131 @@ public class ClothesPromptService {
             return null;
         }
         return String.join("，", parts);
+    }
+
+    /**
+     * 解析景别（人物在镜头中的大小 / 取景范围），跟随姿态参考图（图3）。
+     * <p>
+     * 解析优先级：
+     * <ol>
+     *     <li>姿态素材 extra 中的显式字段（AI 生成的姿态素材会写入 shotScale）；</li>
+     *     <li>姿态素材的分类名（如「全身·单人·标准型」「上半身·单人」）；</li>
+     *     <li>姿态素材的标题；</li>
+     *     <li>兜底：姿态库默认是全身人体模型图，按「全身」处理。</li>
+     * </ol>
+     *
+     * @param pose 姿态素材（可为 null）
+     * @return 景别
+     */
+    private ShotScale resolveShotScale(MaterialAsset pose) {
+        if (pose == null) {
+            return ShotScale.FULL_BODY;
+        }
+        // 1) 显式字段
+        Map<String, Object> extra = parseExtra(pose.getExtra());
+        for (String key : EXTRA_SHOT_SCALE_KEYS) {
+            ShotScale scale = matchShotScale(stringValue(extra.get(key)));
+            if (scale != null) {
+                return scale;
+            }
+        }
+        // 2) 分类名
+        ShotScale scale = matchShotScale(pose.getCategoryName());
+        if (scale != null) {
+            return scale;
+        }
+        // 3) 标题
+        scale = matchShotScale(pose.getTitle());
+        if (scale != null) {
+            return scale;
+        }
+        // 4) 兜底
+        return ShotScale.FULL_BODY;
+    }
+
+    /**
+     * 按关键词匹配景别
+     *
+     * @param text 待匹配文本（extra 字段 / 分类名 / 标题）
+     * @return 匹配到的景别，未匹配返回 null
+     */
+    private ShotScale matchShotScale(String text) {
+        if (!StringUtils.hasText(text)) {
+            return null;
+        }
+        String t = text.trim().toLowerCase();
+        if (t.contains("全身") || t.contains("full")) {
+            return ShotScale.FULL_BODY;
+        }
+        if (t.contains("七分") || t.contains("7分") || t.contains("3/4") || t.contains("四分之三")) {
+            return ShotScale.SEVEN_TENTH;
+        }
+        if (t.contains("半身") || t.contains("half") || t.contains("waist")) {
+            return ShotScale.HALF_BODY;
+        }
+        if (t.contains("特写") || t.contains("近景") || t.contains("胸像") || t.contains("bust")
+                || t.contains("closeup") || t.contains("close-up")) {
+            return ShotScale.BUST;
+        }
+        return null;
+    }
+
+    /**
+     * 景别（人物在镜头中的大小 / 取景范围）
+     */
+    private enum ShotScale {
+
+        /**
+         * 全身：头顶到脚
+         */
+        FULL_BODY("全身",
+                "人物从头顶到双脚完整入镜，头部、躯干、大腿、小腿与双脚全部清晰出现在画面中，人物在画面中的大小与占比同图3一致",
+                "禁止把人物裁成半身或特写，禁止裁掉头部、腿部或双脚"),
+
+        /**
+         * 七分身：头顶到大腿中部
+         */
+        SEVEN_TENTH("七分身",
+                "画面从头顶取到大腿中部，头部、躯干与大腿完整入镜，人物在画面中的大小与占比同图3一致",
+                "禁止出现膝盖以下的小腿与双脚，禁止裁成半身或特写"),
+
+        /**
+         * 半身：头顶到腰部
+         */
+        HALF_BODY("半身",
+                "画面从头顶取到腰部，头部与上半身完整入镜，人物在画面中的大小与占比同图3一致",
+                "禁止出现腰部以下的腿部"),
+
+        /**
+         * 胸部以上特写
+         */
+        BUST("胸部以上特写",
+                "画面只取头部与肩部以上的胸部特写构图，人物在画面中的大小与占比同图3一致",
+                "禁止出现腰部以下的腿部");
+
+        private final String label;
+
+        private final String prompt;
+
+        private final String forbidden;
+
+        ShotScale(String label, String prompt, String forbidden) {
+            this.label = label;
+            this.prompt = prompt;
+            this.forbidden = forbidden;
+        }
+
+        String getLabel() {
+            return label;
+        }
+
+        String getPrompt() {
+            return prompt;
+        }
+
+        String getForbidden() {
+            return forbidden;
+        }
     }
 
     private String readExtra(MaterialAsset asset, String key) {

@@ -102,6 +102,20 @@ const isHdSupported = (size: string) => {
   return size === '1536x864' || size === '864x1536';
 };
 
+// 预览容器比例跟随所选尺寸
+const getPreviewAspect = (size: string) => {
+  const [w, h] = (size || '').split('x').map(Number);
+  if (!w || !h) return '16/9';
+  return `${w}/${h}`;
+};
+
+// 是否竖屏（高 > 宽）
+const isPortraitSize = (size: string) => {
+  const [w, h] = (size || '').split('x').map(Number);
+  if (!w || !h) return false;
+  return h > w;
+};
+
 // 根据比例和分辨率计算实际size
 const getActualSize = (baseSize: string, resolution: string) => {
   if (!isHdSupported(baseSize)) return baseSize;
@@ -158,7 +172,7 @@ export function ImageClothesPage() {
   const [resultImage, setResultImage] = useState<string | null>(null);
 
   // 尺寸和模型
-  const [selectedSize, setSelectedSize] = useState('1536x864');
+  const [selectedSize, setSelectedSize] = useState('1024x1536');
   const [selectedResolution, setSelectedResolution] = useState('1K');
   const [selectedModel, setSelectedModel] = useState('gpt-image-2');
 
@@ -656,7 +670,11 @@ export function ImageClothesPage() {
             {/* 结果图展示 */}
             <div
               className="relative w-full rounded-2xl overflow-hidden bg-gray-200 shadow-lg select-none"
-              style={{ aspectRatio: '16/9' }}
+              style={{
+                // 默认 16:9；生成后按实际图片比例展示，竖屏额外限制最大高度
+                aspectRatio: resultImage ? getPreviewAspect(selectedSize) : '16/9',
+                maxHeight: resultImage && isPortraitSize(selectedSize) ? '60vh' : undefined,
+              }}
             >
               {resultImage ? (
                 // 显示结果图
