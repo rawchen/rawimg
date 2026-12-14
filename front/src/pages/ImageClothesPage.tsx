@@ -507,7 +507,7 @@ export function ImageClothesPage() {
   const handleMaterialSelect = (asset: MaterialAsset) => {
     if (pickerTarget === 'portrait') {
       setPersonAsset(asset);
-      setPersonImage(asset.thumbUrl || asset.previewUrl || asset.fullUrl || null);
+      setPersonImage(asset.thumbUrl || asset.fullUrl || null);
       setPersonImageUrl(null);
     } else if (pickerTarget === 'costume') {
       setCostumeAsset(asset);
@@ -903,7 +903,7 @@ export function ImageClothesPage() {
                   {poseAsset ? (
                     <div className="relative w-full h-full flex items-center justify-center p-1.5">
                       <img
-                        src={poseAsset.thumbUrl || poseAsset.previewUrl || poseAsset.fullUrl || ''}
+                        src={poseAsset.thumbUrl || poseAsset.fullUrl || ''}
                         alt={poseAsset.title}
                         className="max-h-full max-w-full object-contain"
                       />
@@ -965,7 +965,7 @@ export function ImageClothesPage() {
                 {costumeAsset ? (
                   <div className="relative w-full h-full flex items-center justify-center p-2">
                     <img
-                      src={costumeAsset.thumbUrl || costumeAsset.previewUrl || costumeAsset.fullUrl || ''}
+                      src={costumeAsset.thumbUrl || costumeAsset.fullUrl || ''}
                       alt={costumeAsset.title}
                       className="max-h-full max-w-full object-contain rounded-lg"
                     />

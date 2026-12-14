@@ -1232,7 +1232,7 @@ export interface MaterialAiGenerateItem {
   size?: string;
   /** 画面比例（如 4:5） */
   ratio?: string;
-  /** 预览图（OSS 压缩样式：xxx?x-oss-process=style/compress） */
+  /** 预览图（OSS 压缩样式：xxx?x-oss-process=style/rawimg） */
   imageUrl?: string;
   /** 原图地址（OSS） */
   originUrl?: string;
@@ -1546,7 +1546,6 @@ export interface MaterialAsset {
   title: string;
   titleOrigin?: string;
   thumbUrl?: string;
-  previewUrl?: string;
   fullUrl?: string;
   width?: number;
   height?: number;

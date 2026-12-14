@@ -189,14 +189,14 @@ public class ImageClothesAsyncController {
 
         // 图1：优先使用素材库人物图，否则使用用户上传的人物图
         String personUrl = personAsset != null
-                ? firstNotBlank(personAsset.getFullUrl(), personAsset.getPreviewUrl(), personAsset.getThumbUrl())
+                ? firstNotBlank(personAsset.getFullUrl(), personAsset.getThumbUrl())
                 : personImageUrl;
         if (personUrl == null || personUrl.trim().isEmpty()) {
             return R.badRequest("请选择人物素材或上传人物图片");
         }
 
-        String costumeUrl = firstNotBlank(costumeAsset.getFullUrl(), costumeAsset.getPreviewUrl(), costumeAsset.getThumbUrl());
-        String poseUrl = firstNotBlank(poseAsset.getFullUrl(), poseAsset.getPreviewUrl(), poseAsset.getThumbUrl());
+        String costumeUrl = firstNotBlank(costumeAsset.getFullUrl(), costumeAsset.getThumbUrl());
+        String poseUrl = firstNotBlank(poseAsset.getFullUrl(), poseAsset.getThumbUrl());
         if (costumeUrl == null || poseUrl == null) {
             return R.badRequest("素材图片缺失，请重新选择");
         }

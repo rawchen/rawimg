@@ -224,7 +224,7 @@ export function MaterialPickerModal({
   const previewFullUrl = useMemo(() => {
     if (!previewAsset) return '';
     return removeOssProcessStyle(
-      previewAsset.fullUrl || previewAsset.previewUrl || previewAsset.thumbUrl || ''
+      previewAsset.fullUrl || previewAsset.thumbUrl || ''
     );
   }, [previewAsset]);
 
@@ -250,7 +250,7 @@ export function MaterialPickerModal({
               <>
                 <div className="w-9 h-9 shrink-0 overflow-hidden rounded bg-white border border-gray-200">
                   <img
-                    src={selected.thumbUrl || selected.previewUrl || selected.fullUrl || ''}
+                    src={selected.thumbUrl || selected.fullUrl || ''}
                     alt={selected.title}
                     className="w-full h-full object-cover"
                   />
@@ -356,7 +356,7 @@ export function MaterialPickerModal({
         ) : (
           <div className={`grid ${GROUP_GRID_COLS[groupType]} gap-2`}>
             {assets.map((asset) => {
-              const img = asset.thumbUrl || asset.previewUrl || asset.fullUrl;
+              const img = asset.thumbUrl || asset.fullUrl;
               const active = selected?.id === asset.id;
               return (
                 <div

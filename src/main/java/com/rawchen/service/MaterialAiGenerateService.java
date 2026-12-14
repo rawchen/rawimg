@@ -118,10 +118,10 @@ public class MaterialAiGenerateService {
     /**
      * 缩略图（预览图）处理参数默认值。
      * <p>
-     * 说明：{@code x-oss-process=style/compress} 依赖 OSS 桶中名为 {@code compress} 的图片样式，
+     * 说明：{@code x-oss-process=style/rawimg} 依赖 OSS 桶中名为 {@code compress} 的图片样式，
      * 需先在阿里云 OSS 控制台 → 数据管理 → 图片处理 → 样式管理 中自行添加该样式。
      */
-    private static final String THUMB_PROCESS_SUFFIX = "?x-oss-process=style/compress";
+    private static final String THUMB_PROCESS_SUFFIX = "?x-oss-process=style/rawimg";
 
     /**
      * 最大参考图数量
@@ -354,7 +354,6 @@ public class MaterialAiGenerateService {
             asset.setTitleOrigin(null);
             // 自定义（AI 生成）素材：缩略图走 OSS 压缩样式，原图保持原地址
             asset.setThumbUrl(item.getImageUrl());
-            asset.setPreviewUrl(item.getImageUrl());
             asset.setFullUrl(item.getOriginUrl());
             asset.setExtra(item.getExtra());
             asset.setSortOrder(0);
@@ -802,7 +801,7 @@ public class MaterialAiGenerateService {
      * 构建缩略图（预览图）地址：原图地址 + OSS 压缩样式参数。
      * <p>
      * 例：https://cdn.rawchen.com/rawimg/material/ai/pose_xxx.png
-     * → https://cdn.rawchen.com/rawimg/material/ai/pose_xxx.png?x-oss-process=style/compress
+     * → https://cdn.rawchen.com/rawimg/material/ai/pose_xxx.png?x-oss-process=style/rawimg
      * <p>
      * 若地址已带 x-oss-process 参数则原样返回，避免重复拼接。
      */

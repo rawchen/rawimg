@@ -345,7 +345,6 @@ public class AdminMaterialLibraryController {
         asset.setTitle(dto.getTitle());
         asset.setTitleOrigin(dto.getTitleOrigin());
         asset.setThumbUrl(dto.getThumbUrl());
-        asset.setPreviewUrl(dto.getPreviewUrl());
         asset.setFullUrl(dto.getFullUrl());
         asset.setWidth(dto.getWidth());
         asset.setHeight(dto.getHeight());

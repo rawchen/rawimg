@@ -49,11 +49,6 @@ public class MaterialAssetDTO {
     private String thumbUrl;
 
     /**
-     * 预览图URL（列表展示用）
-     */
-    private String previewUrl;
-
-    /**
      * 正式图URL（png）
      */
     private String fullUrl;

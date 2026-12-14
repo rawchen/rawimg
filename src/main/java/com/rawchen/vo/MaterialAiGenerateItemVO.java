@@ -64,7 +64,7 @@ public class MaterialAiGenerateItemVO {
     private volatile String ratio;
 
     /**
-     * 生成图片预览地址（OSS 压缩样式：xxx?x-oss-process=style/compress）
+     * 生成图片预览地址（OSS 压缩样式：xxx?x-oss-process=style/rawimg）
      */
     private volatile String imageUrl;
 

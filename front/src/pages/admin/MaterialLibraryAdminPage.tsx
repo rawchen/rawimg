@@ -179,10 +179,10 @@ const isCustomAsset = (record: MaterialAsset) =>
 
 /**
  * 构造用于「查看原图」的地址。
- * 普通素材去掉 OSS 处理参数；自定义素材按约定追加 `?x-oss-process=style/compress`。
+ * 普通素材去掉 OSS 处理参数；自定义素材按约定追加 `?x-oss-process=style/rawimg`。
  */
 const buildAssetViewUrl = (record: MaterialAsset) => {
-  const source = record.fullUrl || record.previewUrl || record.thumbUrl || '';
+  const source = record.fullUrl || record.thumbUrl || '';
   const original = removeOssProcessStyle(source);
   if (!original || !isCustomAsset(record)) return original;
   try {
@@ -192,7 +192,7 @@ const buildAssetViewUrl = (record: MaterialAsset) => {
     return original;
   }
   const separator = original.includes('?') ? '&' : '?';
-  return `${original}${separator}x-oss-process=style/compress`;
+  return `${original}${separator}x-oss-process=style/rawimg`;
 };
 
 /** 批次状态文案 */
@@ -471,7 +471,6 @@ export function MaterialLibraryAdminPage() {
       sortOrder: asset.sortOrder,
       status: asset.status === 1,
       thumbUrl: asset.thumbUrl,
-      previewUrl: asset.previewUrl,
       fullUrl: asset.fullUrl,
       extra: asset.extra,
     });
@@ -838,7 +837,6 @@ export function MaterialLibraryAdminPage() {
         title: values.title,
         titleOrigin: values.titleOrigin,
         thumbUrl: values.thumbUrl,
-        previewUrl: values.previewUrl,
         fullUrl: values.fullUrl,
         extra: values.extra,
         sortOrder: values.sortOrder ?? 0,
@@ -954,14 +952,14 @@ export function MaterialLibraryAdminPage() {
         const thumbHeight = Math.round(
           thumbWidth * (PREVIEW_ASPECT_RATIO[groupType] ?? 5 / 4),
         );
-        return record.thumbUrl || record.previewUrl ? (
+        return record.thumbUrl ? (
           <div
             className="cursor-pointer"
             title="点击查看原图"
             onClick={() => handleAssetPreview(record)}
           >
             <Image
-              src={record.thumbUrl || record.previewUrl}
+              src={record.thumbUrl}
               alt={record.title}
               preview={false}
               classNames={{
@@ -1109,9 +1107,6 @@ export function MaterialLibraryAdminPage() {
 
       <Form.Item label="预览图URL（webp/jpg）" name="thumbUrl">
         <Input placeholder="https://cdn.rawchen.com/rawimg/material/..." />
-      </Form.Item>
-      <Form.Item label="列表预览URL" name="previewUrl">
-        <Input placeholder="同预览图URL" />
       </Form.Item>
       <Form.Item label="正式图URL（png）" name="fullUrl">
         <Input placeholder="https://cdn.rawchen.com/rawimg/material/..." />

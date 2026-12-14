@@ -41,7 +41,6 @@ CREATE TABLE IF NOT EXISTS `material_asset` (
   `title`         VARCHAR(512) NOT NULL COMMENT '中文标题',
   `title_origin`  VARCHAR(512) DEFAULT NULL COMMENT '原始标题(日文/英文)',
   `thumb_url`     VARCHAR(512) DEFAULT NULL COMMENT '预览图URL(webp/jpg)',
-  `preview_url`   VARCHAR(512) DEFAULT NULL COMMENT '预览图URL(webp, 用于列表展示)',
   `full_url`      VARCHAR(512) DEFAULT NULL COMMENT '正式图URL(png)',
   `width`         INT          DEFAULT NULL COMMENT '原图宽度',
   `height`        INT          DEFAULT NULL COMMENT '原图高度',

@@ -8,7 +8,7 @@ import lombok.EqualsAndHashCode;
  * 素材库素材
  * <p>
  * 图片统一存放在正式环境 OSS：
- * thumb_url / preview_url 为预览图（webp 或 jpg），full_url 为正式图（png）。
+ * thumb_url 为预览图（webp 或 jpg），full_url 为正式图（png）。
  *
  * @author RawChen
  * @date 2026-11-26
@@ -57,11 +57,6 @@ public class MaterialAsset extends BaseEntity {
      * 预览图URL（webp/jpg）
      */
     private String thumbUrl;
-
-    /**
-     * 预览图URL（列表展示用）
-     */
-    private String previewUrl;
 
     /**
      * 正式图URL（png）
