@@ -71,9 +71,9 @@ public class ClothesPromptService {
     public static final String NO_STYLE_CODE = "none";
 
     /**
-     * 默认地点背景：客厅
+     * 默认地点背景：咖啡馆
      */
-    public static final String DEFAULT_SCENE_CODE = "living_room";
+    public static final String DEFAULT_SCENE_CODE = "cafe";
 
     /**
      * 跟随参考图背景编码：不追加背景描述，背景跟随参考图
