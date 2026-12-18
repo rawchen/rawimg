@@ -1,6 +1,7 @@
 package com.rawchen.service;
 
 import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.rawchen.config.OssConfig;
 import com.rawchen.dto.MaterialAiGenerateDTO;
@@ -31,8 +32,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -137,10 +140,159 @@ public class MaterialAiGenerateService {
             "参考该图生成该人物以下风格的肖像：清透自然的妆容、柔和均匀的光线，以及简洁的正面构图近距离，写实摄影风格，直视镜头，自然细腻的皮肤纹理，露肩构图，头部与双肩居中，浅灰白色纯净背景，柔和均匀的漫射光，低对比度，淡雅暖色调，明亮通透，简洁日系美容摄影，高分辨率，真实照片质感";
 
     /**
-     * 生成服装素材库（隐形模特）提示词
+     * 生成服装素材库（隐形模特）提示词。
+     * <p>
+     * 这是兜底文案；实际下发给图像模型的提示词会由
+     * {@link #buildCostumePrompt(CostumeItems)} 追加「参考图实物清单」、
+     * 「禁止出现的单品清单」与「裸露 / 裁切部位处理规则」。
      */
     private static final String PROMPT_COSTUME =
-            "参考该图生成该人物的隐形模特服装展示图：极简浅灰纯色背景，正面全身居中构图，无头、无手、无真人身体，仅展示服装本身。严格以参考图中实际出现的服饰为准，完整保留参考图中已有的衣物、袜子、丝袜、鞋子等单品；若参考图中没有丝袜、袜子或鞋子，则不要添加、不要臆造、不要补全。中间的空白人体大腿区域明确成空白透明悬浮。整体质感接近时尚电商棚拍图，光线均匀柔和，服装版型与参考图一致，画面干净无杂物。";
+            "参考该图生成该人物的隐形模特服装展示图：极简浅灰纯色背景，正面全身居中构图，无头、无手、无真人身体，"
+                    + "仅展示参考图中穿着的服装本身（衣、裤、裙、连体衣、腰带、袜、鞋），服装一律完整保留，不得省略任何一件。"
+                    + "随身物品不属于服装，包、项链、耳环、戒指、帽子、围巾、丝巾、手套、手表、眼镜等一律不要出现。"
+                    + "严格以参考图中实际出现的服饰为准；若参考图中没有丝袜、袜子或鞋子，则不要添加、不要臆造、不要补全。"
+                    + "参考图中裸露的皮肤部分、以及参考图里被裁切没拍到的部分，处理成与背景一致的空白，不要臆造补全。"
+                    + "整体质感接近时尚电商棚拍图，光线均匀柔和，服装版型与参考图一致，画面干净无杂物。";
+
+    // ==================== 服装单品核对（防止凭空生成丝袜等） ====================
+
+    /**
+     * 服装素材生成时需要核对的候选单品（属于服装，参考图里有就必须保留）。
+     * <p>
+     * 两类都需要核对：
+     * <ul>
+     *     <li>腿部 / 足部：图像模型最容易「补全」出来的部位（丝袜 / 袜子 / 鞋子）；</li>
+     *     <li>腰带 / 皮带：系在裙裤上的服装构件，隐形模特容易把它当成身体的一部分抹掉。</li>
+     * </ul>
+     */
+    private static final List<String> COSTUME_KEEP_ITEMS = Collections.unmodifiableList(Arrays.asList(
+            // 腿部 / 足部
+            "丝袜", "连裤袜", "吊带袜", "过膝袜", "中筒袜", "短袜", "船袜", "打底裤",
+            "高跟鞋", "运动鞋", "平底鞋", "靴子", "拖鞋", "凉鞋",
+            // 腰带 / 皮带（系在服装上的构件，属于服装）
+            "腰带", "皮带"));
+
+    /**
+     * 随身配件候选（不属于服装，参考图里有也要从生成图中剔除）。
+     * <p>
+     * 生成的是「服装图」，这些只是人物身上的随身物品 / 装饰物，不属于服装本体，
+     * 若保留会让素材库变成穿搭图。如需保留某几件，直接从这里移除对应词即可。
+     * <p>
+     * 「包」用具体写法匹配（见 {@link #COSTUME_BAG_ITEMS}），避免把「包臀裙」误判成包。
+     */
+    private static final List<String> COSTUME_DROP_ITEMS = Collections.unmodifiableList(Arrays.asList(
+            "手提包", "斜挎包", "双肩包", "背包", "腰包", "托特包", "腋下包", "手包", "坤包",
+            "项链", "耳环", "戒指", "帽子", "棒球帽", "贝雷帽",
+            "围巾", "丝巾", "手套", "手表", "胸针", "眼镜"));
+
+    /**
+     * 含「包」字但属于服装的说法，用于避免把包臀裙误判成包。
+     */
+    private static final List<String> COSTUME_KEEP_EXCEPTIONS = Collections.unmodifiableList(Arrays.asList(
+            "包臀", "包裹", "包身", "包边", "包筒", "包脚", "包肩", "包脸", "包头"));
+
+    /**
+     * 袜类候选（模型只说了「袜子」这类泛称时按整组处理）。
+     */
+    private static final List<String> COSTUME_SOCK_ITEMS = Collections.unmodifiableList(Arrays.asList(
+            "丝袜", "连裤袜", "吊带袜", "过膝袜", "中筒袜", "短袜", "船袜", "打底裤"));
+
+    /**
+     * 鞋类候选（模型只说了「鞋子」这类泛称时按整组处理）。
+     */
+    private static final List<String> COSTUME_SHOE_ITEMS = Collections.unmodifiableList(Arrays.asList(
+            "高跟鞋", "运动鞋", "平底鞋", "靴子", "拖鞋", "凉鞋"));
+
+    /**
+     * 腰带组：「腰带」「皮带」视为同一件，避免实物清单与禁清单自相矛盾。
+     */
+    private static final List<String> COSTUME_BELT_ITEMS = Collections.unmodifiableList(Arrays.asList(
+            "腰带", "皮带"));
+
+    /**
+     * 包组（属于随身配件，一律剔除）。
+     */
+    private static final List<String> COSTUME_BAG_ITEMS = Collections.unmodifiableList(Arrays.asList(
+            "包", "手提包", "斜挎包", "双肩包", "背包", "腰包", "托特包", "腋下包", "手包", "坤包"));
+
+    /**
+     * 帽子组（属于随身配件，一律剔除）。
+     */
+    private static final List<String> COSTUME_HAT_ITEMS = Collections.unmodifiableList(Arrays.asList(
+            "帽子", "棒球帽", "贝雷帽"));
+
+    /**
+     * 单品同义写法归一（key 会被替换成 value）。
+     */
+    private static final Map<String, String> COSTUME_ITEM_ALIAS = Collections.unmodifiableMap(
+            new LinkedHashMap<String, String>() {
+                {
+                    put("皮带", "腰带");
+                    put("腰封", "腰带");
+                    put("背带包", "包");
+                    put("手袋", "包");
+                    put("手拿包", "包");
+                }
+            });
+
+    /**
+     * 参与单品核对的参考图数量上限（取前 N 张，避免额外等待过久）。
+     */
+    private static final int COSTUME_ANALYZE_MAX_IMAGES = 3;
+
+    /**
+     * 服装素材生成的最大尝试次数（生成 → 校验 → 纠错重试）。
+     */
+    private static final int COSTUME_MAX_ATTEMPTS = 2;
+
+    /**
+     * 参考图单品核对提示词（系统）。
+     */
+    private static final String COSTUME_ITEM_SYSTEM_PROMPT =
+            "你是时尚实拍图的服装单品核对助手。请严格依据用户提供的参考图，判断候选单品在图中是否真实出现，"
+                    + "区分「服装」与「随身配件」，并指出参考图被裁切、没有拍到的身体部位。\n"
+                    + "只输出一个 JSON 对象，不要输出任何解释文字，格式为："
+                    + "{\"worn\":[],\"accessories\":[],\"present\":[],\"absent\":[],\"cropped\":[]}。\n"
+                    + "worn：图中真实穿着的服装单品（中文名，尽量带颜色，如「白色衬衫」「黑色包臀裙」「黑色皮质腰带」「肉色丝袜」），按上到下顺序；\n"
+                    + "accessories：图中的随身配件（包、斜挎包、项链、耳环、戒指、帽子、围巾、丝巾、手套、手表、胸针、眼镜），用候选词原词；\n"
+                    + "present：服装类候选单品中确实出现在图里的，必须使用候选清单里的原词；\n"
+                    + "absent：服装类候选单品中图中没有出现的；\n"
+                    + "cropped：参考图中被裁切、没拍到或看不清的身体部位（如「脚」「脚踝」「手」「头部」），整个人都拍到则为空数组；\n"
+                    + "判断必须保守：裸腿、皮肤、腿部阴影、地面投影都不算丝袜；看不清、被遮挡的单品一律算 absent；\n"
+                    + "重点一：丝袜、袜子本身属于服装，只要拍到就必须算存在并写进 worn，哪怕只拍到一半（脚被裁掉）也一样；\n"
+                    + "重点二：腰带、皮带是系在裙裤上的服装构件，属于服装，必须写进 worn，不允许遗漏；\n"
+                    + "重点三：包、项链、帽子、围巾、手套、手表这类随身配件不属于服装，只能写进 accessories，绝不能写进 worn；\n"
+                    + "全部使用简体中文。";
+
+    /**
+     * 参考图单品核对提示词（用户）。
+     */
+    private static final String COSTUME_ITEM_USER_PROMPT =
+            "请核对这张实拍参考图中的服装与随身配件。\n"
+                    + "服装类候选清单（属于服装，需要保留）：丝袜、连裤袜、吊带袜、过膝袜、中筒袜、短袜、船袜、打底裤、"
+                    + "高跟鞋、运动鞋、平底鞋、靴子、拖鞋、凉鞋、腰带、皮带。\n"
+                    + "随身配件候选清单（不属于服装，需要剔除）：包、斜挎包、双肩包、手提包、项链、耳环、戒指、"
+                    + "帽子、棒球帽、贝雷帽、围巾、丝巾、手套、手表、胸针、眼镜。";
+
+    /**
+     * 生成图单品一致性校验提示词（系统）。
+     */
+    private static final String COSTUME_CHECK_SYSTEM_PROMPT =
+            "你是时尚图库的一致性核对助手。请对比参考图服装单品清单与生成的图片，找出生成图与清单不一致的地方。\n"
+                    + "只输出一个 JSON 对象，不要输出任何解释文字，格式为：{\"extraItems\":[],\"missingItems\":[]}。\n"
+                    + "extraItems：生成图里多出来的单品名称（如「丝袜」「短袜」「高跟鞋」「包」「项链」）；"
+                    + "随身配件（包、项链、帽子、围巾、手套、手表、眼镜等）出现在生成图里也算多出来；"
+                    + "若生成图与清单一致则返回空数组 []；\n"
+                    + "missingItems：清单里有、但生成图里没有画出来的服装单品（如「黑色腰带」「肉色丝袜」）；\n"
+                    + "只列出确凿可见 / 确凿缺失的单品，阴影、褶皱、地面反光不算；参考图未拍到的部位留白是正常的，不算缺失；\n"
+                    + "全部使用简体中文。";
+
+    /**
+     * 生成图单品一致性校验提示词（用户），%s 为参考图服装单品清单。
+     */
+    private static final String COSTUME_CHECK_USER_PROMPT =
+            "参考图服装单品清单：%s。请判断下面这张生成图是否多出了清单之外的服装单品或随身配件（包、项链、帽子、围巾、手套、手表、眼镜等），"
+            + "或漏掉了清单里的服装单品（尤其是腰带、丝袜）。";
 
     /**
      * 生成姿态库提示词
@@ -471,18 +623,50 @@ public class MaterialAiGenerateService {
             List<MultipartFile> files = new ArrayList<>(refs.size());
             for (int i = 0; i < refs.size(); i++) {
                 String refUrl = refs.get(i);
-                byte[] data = downloadBytes(presign(refUrl));
-                files.add(new ByteArrayMultipartFile(data, "ref_" + i + guessExtension(refUrl)));
+                byte[] refData = downloadBytes(presign(refUrl));
+                files.add(new ByteArrayMultipartFile(refData, "ref_" + i + guessExtension(refUrl)));
             }
 
-            List<ImagePayload> payloads = gptUtil.editImage(files, spec.prompt, size, model, 1);
-            if (payloads == null || payloads.isEmpty()) {
+            // 服装类：先用多模态模型核对参考图里真实存在的单品，再据此动态拼装提示词，
+            // 避免图像模型凭空补全丝袜 / 袜子 / 鞋子。
+            boolean costume = TARGET_COSTUME.equals(target);
+            CostumeItems costumeItems = costume ? analyzeCostumeItems(files) : null;
+            String prompt = costumeItems != null ? buildCostumePrompt(costumeItems) : spec.getPrompt();
+
+            byte[] data = null;
+            String contentType = null;
+            CostumeMismatch mismatch = null;
+            int maxAttempts = costume ? COSTUME_MAX_ATTEMPTS : 1;
+            for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+                List<ImagePayload> payloads = gptUtil.editImage(files, prompt, size, model, 1);
+                if (payloads == null || payloads.isEmpty()) {
+                    throw new RuntimeException("图像接口未返回图片");
+                }
+
+                ImagePayload payload = payloads.get(0);
+                data = payload.isData() ? payload.getData() : downloadBytes(payload.getUrl());
+                contentType = payload.getContentType() == null ? "image/png" : payload.getContentType();
+                if (!costume) {
+                    break;
+                }
+                // 校验：生成图是否多出了参考图里没有的单品（丝袜 / 袜子 / 鞋子），
+                // 或漏掉了参考图里有的单品（腰带等配饰）
+                mismatch = detectMismatch(data, contentType, costumeItems);
+                if (mismatch == null || (!mismatch.hasExtra() && !mismatch.hasMissing())) {
+                    break;
+                }
+                if (attempt >= maxAttempts) {
+                    log.warn("服装素材生成后仍与参考图单品不一致: extra={}, missing={}",
+                            mismatch.getExtra(), mismatch.getMissing());
+                    break;
+                }
+                log.warn("服装素材生成与参考图单品不一致，纠错重试一次: extra={}, missing={}",
+                        mismatch.getExtra(), mismatch.getMissing());
+                prompt = strengthenCostumePrompt(prompt, mismatch);
+            }
+            if (data == null) {
                 throw new RuntimeException("图像接口未返回图片");
             }
-
-            ImagePayload payload = payloads.get(0);
-            byte[] data = payload.isData() ? payload.getData() : downloadBytes(payload.getUrl());
-            String contentType = payload.getContentType() == null ? "image/png" : payload.getContentType();
             String fileName = "material/ai/" + target + "_" + UUID.randomUUID().toString().replace("-", "")
                     + extensionOf(contentType);
             String imageUrl = ossUploadService.uploadBytes(data, contentType, fileName);
@@ -494,7 +678,7 @@ public class MaterialAiGenerateService {
             JSONObject attributes = analyze(target, data, contentType);
             String title = buildTitle(target, attributes);
             item.setTitle(title);
-            item.setExtra(buildExtra(target, attributes));
+            item.setExtra(buildExtra(target, attributes, costumeWarnings(mismatch)));
 
             // 只产出「待确认」结果，不入库；由用户确认后调用 confirm() 落库
             item.setAssetId(null);
@@ -568,6 +752,177 @@ public class MaterialAiGenerateService {
     }
 
     /**
+     * 服装参考图单品核对。
+     * <p>
+     * 图像模型（gpt-image）有很强的「补全人体」倾向：参考图里没有丝袜，
+     * 它也会顺手画一双。要压制这种行为，光靠一句「不要添加」并不够，
+     * 有效做法是先把参考图里<b>真实存在</b>的单品逐项核对出来，
+     * 再以「实物清单 + 明确禁清单」的形式写进提示词。
+     * <p>
+     * 多张参考图取并集：只要任意一张里出现过的单品就算存在。
+     *
+     * @param files 参考图文件
+     * @return 核对结果；全部分析失败时返回 null（调用方回退到固定提示词）
+     */
+    private CostumeItems analyzeCostumeItems(List<MultipartFile> files) {
+        if (files == null || files.isEmpty()) {
+            return null;
+        }
+        CostumeItems items = new CostumeItems();
+        boolean anySuccess = false;
+        int limit = Math.min(files.size(), COSTUME_ANALYZE_MAX_IMAGES);
+        for (int i = 0; i < limit; i++) {
+            try {
+                MultipartFile file = files.get(i);
+                String content = deepSeekUtil.chatWithImageBase64(COSTUME_ITEM_SYSTEM_PROMPT,
+                        COSTUME_ITEM_USER_PROMPT, file.getBytes(), file.getContentType());
+                JSONObject json = parseJsonObject(content);
+                if (json == null || json.isEmpty()) {
+                    continue;
+                }
+                items.addWorn(json.getJSONArray("worn"));
+                items.addAccessories(json.getJSONArray("accessories"));
+                items.addPresent(json.getJSONArray("present"));
+                items.addCropped(json.getJSONArray("cropped"));
+                anySuccess = true;
+            } catch (Exception e) {
+                log.warn("服装参考图单品核对失败（第 {} 张）: {}", i + 1, e.getMessage());
+            }
+        }
+        if (!anySuccess) {
+            log.warn("服装参考图单品核对全部失败，回退到固定提示词");
+            return null;
+        }
+        items.fillAbsent();
+        log.info("服装参考图单品核对完成: worn={}, accessories={}, present={}, absent={}, cropped={}",
+                items.getWorn(), items.getAccessories(), items.getPresent(), items.getAbsent(), items.getCropped());
+        return items;
+    }
+
+    /**
+     * 依据核对结果动态拼装服装生成提示词。
+     * <p>
+     * 关键点：不仅说「不要加」，而是把「参考图真实存在的单品」与
+     * 「参考图没有、严禁出现的单品」都列出来，模型才知道该画什么、不该画什么。
+     * <p>
+     * 留白规则必须按「参考图实际拍到的边界」来写：拍到的部分（哪怕是半截丝袜）要保留，
+     * 没拍到的部分才留白。写成「大腿到脚踝一律留白」会把已经拍到的丝袜一起清空。
+     */
+    private String buildCostumePrompt(CostumeItems items) {
+        StringBuilder sb = new StringBuilder(PROMPT_COSTUME);
+        sb.append("\n【参考图服装单品清单（唯一依据）】");
+        if (!items.getWorn().isEmpty()) {
+            sb.append("画面中必须完整保留以下参考图中真实存在的服装：")
+                    .append(String.join("、", items.getWorn())).append("。");
+            sb.append("这些服装一件都不能省略，颜色、材质、版型都要与参考图一致；")
+                    .append("其中腰带、皮带属于服装构件，必须连同形状、颜色与系在裙裤上的位置一起保留，")
+                    .append("不能因为人物「隐形」而把它当成身体的一部分抹掉。");
+        } else {
+            sb.append("画面中只允许出现参考图中真实存在的服装。");
+        }
+        sb.append("\n【随身配件：不属于服装，生成图中一律不要出现】");
+        if (!items.getAccessories().isEmpty()) {
+            sb.append("参考图中的以下随身物品属于人物配件而不是服装，生成图中必须全部剔除：")
+                    .append(String.join("、", items.getAccessories()))
+                    .append("——不要画出它们本体，也不要留下轮廓、影子、背带、链子等痕迹。");
+        } else {
+            sb.append("包、项链、耳环、戒指、帽子、围巾、丝巾、手套、手表、胸针、眼镜等随身物品一律不要出现。");
+        }
+        sb.append("\n【参考图中不存在、严禁出现的服装单品】");
+        if (!items.getAbsent().isEmpty()) {
+            sb.append(String.join("、", items.getAbsent()))
+                    .append("——这些在参考图里没有出现，画面中绝对不能出现，不能暗示、不能以半透明或轮廓形式补全；")
+                    .append("若参考图中存在同类单品，只保留服装清单里写明的那一种，不得替换、改款或加配件。");
+        } else {
+            sb.append("参考图里没有出现的任何服装单品都不要画。");
+        }
+        sb.append("\n【裸露区域与裁切部位处理】");
+        sb.append("参考图中裸露的皮肤（没有衣物覆盖的部分）处理成与背景一致的纯色空白。");
+        if (!items.getCropped().isEmpty()) {
+            sb.append("参考图中以下部位被裁切、没有拍到：").append(String.join("、", items.getCropped()))
+                    .append("——这些部位在生成图中必须保持纯色空白，禁止补全；")
+                    .append("例如参考图只拍到小腿、脚被裁掉，就只保留到小腿末端，末端直接结束为纯色空白，不要画出脚、脚踝或鞋子。");
+            sb.append("已经拍到的衣物要一直保留到参考图的裁切处为止，不能因为「隐形」把丝袜、袜子、鞋子等已出现的单品也一并清空。");
+        } else {
+            sb.append("参考图没拍到的部位同样保持空白，不要臆造。");
+        }
+        sb.append("\n如果对某个单品是否存在没有把握，一律不要画。");
+        return sb.toString();
+    }
+
+    /**
+     * 校验生成图与参考图实物清单是否一致。
+     * <p>
+     * 既查「多出来的单品」（凭空补全的丝袜 / 鞋子），也查「漏掉的单品」（丢失的腰带等配饰）。
+     *
+     * @return 校验结果；校验失败时返回 null（不触发重试）
+     */
+    private CostumeMismatch detectMismatch(byte[] imageBytes, String contentType, CostumeItems items) {
+        if (items == null) {
+            return null;
+        }
+        try {
+            String worn = items.getWorn().isEmpty() ? "（未识别出具体单品）" : String.join("、", items.getWorn());
+            String content = deepSeekUtil.chatWithImageBase64(COSTUME_CHECK_SYSTEM_PROMPT,
+                    String.format(COSTUME_CHECK_USER_PROMPT, worn), imageBytes, contentType);
+            JSONObject json = parseJsonObject(content);
+            if (json == null || json.isEmpty()) {
+                return null;
+            }
+            List<String> extra = new ArrayList<>();
+            for (Object o : arrayOrEmpty(json.getJSONArray("extraItems"))) {
+                String value = o == null ? null : String.valueOf(o).trim();
+                // 清单里已有（或只是同一件东西的不同叫法）就不算多出来
+                if (StringUtils.hasText(value) && !items.coversWorn(value)) {
+                    extra.add(value);
+                }
+            }
+            List<String> missing = new ArrayList<>();
+            for (Object o : arrayOrEmpty(json.getJSONArray("missingItems"))) {
+                String value = o == null ? null : String.valueOf(o).trim();
+                // 清单里已有（或只是同一件东西的不同叫法）就不算缺失；
+                // 随身配件本来就不该出现在生成图里，也不算缺失
+                if (StringUtils.hasText(value) && !items.coversWorn(value) && !items.isAccessory(value)) {
+                    missing.add(value);
+                }
+            }
+            return new CostumeMismatch(extra, missing);
+        } catch (Exception e) {
+            log.warn("服装生成图单品校验失败: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private List<Object> arrayOrEmpty(JSONArray arr) {
+        return arr == null ? Collections.emptyList() : arr;
+    }
+
+    /**
+     * 纠错重试：在原提示词后追加「上一版多出来 / 漏掉的单品必须修正」的强制要求。
+     */
+    private String strengthenCostumePrompt(String prompt, CostumeMismatch mismatch) {
+        if (mismatch == null || (!mismatch.hasExtra() && !mismatch.hasMissing())) {
+            return prompt;
+        }
+        StringBuilder sb = new StringBuilder(prompt);
+        sb.append("\n\n【纠错要求】");
+        if (mismatch.hasExtra()) {
+            sb.append("上一版生成结果错误地出现了不该出现的单品：")
+                    .append(String.join("、", mismatch.getExtra()))
+                    .append("。本次必须彻底移除这些单品，连一丝痕迹、一点轮廓、一点背带或链子都不要保留；");
+        }
+        if (mismatch.hasMissing()) {
+            sb.append("上一版生成结果漏掉了参考图中真实存在的服装单品：")
+                    .append(String.join("、", mismatch.getMissing()))
+                    .append("。本次必须把这些服装完整画出来，颜色、材质、佩戴位置都要与参考图一致。");
+        }
+        if (mismatch.hasExtra()) {
+            sb.append("若参考图没有拍到足部单品，则足部保持纯色空白。");
+        }
+        return sb.toString();
+    }
+
+    /**
      * 生成素材标题。
      */
     private String buildTitle(String target, JSONObject attributes) {
@@ -620,22 +975,44 @@ public class MaterialAiGenerateService {
     }
 
     /**
-     * 构建扩展信息 JSON。
+     * 构建扩展信息 JSON（带告警信息）。
      * <p>
      * 数据库 extra 字段为 VARCHAR(1024)，这里做长度保护。
+     *
+     * @param warnings 校验告警（如生成图多出了参考图没有的「丝袜」），可为 null
      */
-    private String buildExtra(String target, JSONObject attributes) {
+    private String buildExtra(String target, JSONObject attributes, List<String> warnings) {
         Map<String, Object> extra = new LinkedHashMap<>();
         extra.put("aiGenerated", true);
         extra.put("target", target);
         if (attributes != null && !attributes.isEmpty()) {
             extra.putAll(attributes);
         }
+        if (warnings != null && !warnings.isEmpty()) {
+            extra.put("warnings", warnings);
+        }
         String json = JSON.toJSONString(extra);
         if (json.length() > 1000) {
             json = json.substring(0, 1000);
         }
         return json;
+    }
+
+    /**
+     * 把校验不一致信息整理成可读的告警列表（写入 extra.warnings）。
+     */
+    private List<String> costumeWarnings(CostumeMismatch mismatch) {
+        if (mismatch == null) {
+            return Collections.emptyList();
+        }
+        List<String> warnings = new ArrayList<>();
+        if (mismatch.hasExtra()) {
+            warnings.add("多出参考图没有的单品：" + String.join("、", mismatch.getExtra()));
+        }
+        if (mismatch.hasMissing()) {
+            warnings.add("漏掉参考图已有的单品：" + String.join("、", mismatch.getMissing()));
+        }
+        return warnings;
     }
 
     /**
@@ -919,6 +1296,309 @@ public class MaterialAiGenerateService {
     private void cleanupExpiredBatches() {
         long expireBefore = System.currentTimeMillis() - 2 * 60 * 60 * 1000L;
         batches.entrySet().removeIf(entry -> entry.getValue().getCreatedAt() < expireBefore);
+    }
+
+    /**
+     * 服装参考图单品核对结果。
+     * <ul>
+     *     <li>{@code worn}：参考图中真实穿着的服装与配饰（用于提示词里的「实物清单」）；</li>
+     *     <li>{@code present}：候选单品中确实存在的（丝袜 / 袜子 / 鞋子 / 腰带等）；</li>
+     *     <li>{@code absent}：候选单品中参考图没有的，即「严禁出现清单」；</li>
+     *     <li>{@code cropped}：参考图中被裁切、没拍到的部位，生成图中这些部位要留白。</li>
+     * </ul>
+     */
+    private static final class CostumeItems {
+
+        /**
+         * 参考图中真实穿着的服装与配饰单品
+         */
+        private final List<String> worn = new ArrayList<>();
+
+        /**
+         * 候选单品中确认存在的
+         */
+        private final Set<String> present = new LinkedHashSet<>();
+
+        /**
+         * 候选单品中确认不存在的
+         */
+        private final List<String> absent = new ArrayList<>();
+
+        /**
+         * 参考图中被裁切、没有拍到的部位
+         */
+        private final List<String> cropped = new ArrayList<>();
+
+        /**
+         * 参考图中的随身配件（不属于服装，生成图中要剔除）
+         */
+        private final Set<String> accessories = new LinkedHashSet<>();
+
+        /**
+         * 合并参考图中被裁切 / 没拍到的部位。
+         */
+        void addCropped(JSONArray arr) {
+            if (arr == null) {
+                return;
+            }
+            for (Object o : arr) {
+                String value = o == null ? null : String.valueOf(o).trim();
+                if (StringUtils.hasText(value) && !cropped.contains(value)) {
+                    cropped.add(value);
+                }
+            }
+        }
+
+        /**
+         * 合并参考图中真实穿着的单品。
+         */
+        void addWorn(JSONArray arr) {
+            if (arr == null) {
+                return;
+            }
+            for (Object o : arr) {
+                String value = o == null ? null : String.valueOf(o).trim();
+                if (!StringUtils.hasText(value)) {
+                    continue;
+                }
+                // 随身配件不属于服装，不能进服装清单（模型误分类时在此纠正）
+                if (markAccessory(value)) {
+                    continue;
+                }
+                if (!worn.contains(value)) {
+                    worn.add(value);
+                }
+                // 实物清单里提到的候选单品同样算「存在」，避免实物清单与禁清单自相矛盾
+                markPresent(value);
+            }
+        }
+
+        /**
+         * 合并候选单品中「存在」的项。
+         */
+        void addPresent(JSONArray arr) {
+            if (arr == null) {
+                return;
+            }
+            for (Object o : arr) {
+                String value = o == null ? null : String.valueOf(o).trim();
+                if (!StringUtils.hasText(value)) {
+                    continue;
+                }
+                if (markAccessory(value)) {
+                    continue;
+                }
+                markPresent(value);
+            }
+        }
+
+        /**
+         * 合并参考图中的随身配件（不属于服装，生成图中要剔除）。
+         */
+        void addAccessories(JSONArray arr) {
+            if (arr == null) {
+                return;
+            }
+            for (Object o : arr) {
+                String value = o == null ? null : String.valueOf(o).trim();
+                if (StringUtils.hasText(value)) {
+                    markAccessory(value);
+                }
+            }
+        }
+
+        /**
+         * 把模型给出的单品写法归一到候选词（仅服装类）。
+         * <p>
+         * 模型可能给出「肉色连裤袜」这类带修饰的写法，这里做包含匹配；
+         * 只说了「袜子」「鞋子」「腰带」这类泛称时，按整组处理。
+         */
+        private void markPresent(String value) {
+            boolean matched = false;
+            for (String candidate : COSTUME_KEEP_ITEMS) {
+                if (value.contains(candidate)) {
+                    present.add(candidate);
+                    present.addAll(sameGroup(candidate));
+                    matched = true;
+                }
+            }
+            if (matched) {
+                return;
+            }
+            if (value.contains("袜")) {
+                present.addAll(COSTUME_SOCK_ITEMS);
+            } else if (value.contains("鞋")) {
+                present.addAll(COSTUME_SHOE_ITEMS);
+            } else if (value.contains("腰") || value.contains("皮带")) {
+                present.addAll(COSTUME_BELT_ITEMS);
+            }
+        }
+
+        /**
+         * 判断并登记随身配件。
+         *
+         * @return true 表示该单品属于随身配件（不属于服装）
+         */
+        private boolean markAccessory(String value) {
+            for (String candidate : COSTUME_DROP_ITEMS) {
+                if (value.contains(candidate)) {
+                    accessories.add(normalizeDrop(candidate));
+                    return true;
+                }
+            }
+            // 泛称「包」：需要排除「包臀裙」「包裹裙」这类服装说法
+            if (value.contains("包") && !containsAny(value, COSTUME_KEEP_EXCEPTIONS)) {
+                accessories.add("包");
+                return true;
+            }
+            return false;
+        }
+
+        private static boolean containsAny(String value, List<String> keys) {
+            for (String key : keys) {
+                if (value.contains(key)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * 随身配件归一：包、帽子等只记一个代表词，提示词里不会刷出一长串同义词。
+         */
+        private static String normalizeDrop(String candidate) {
+            if (COSTUME_BAG_ITEMS.contains(candidate)) {
+                return "包";
+            }
+            if (COSTUME_HAT_ITEMS.contains(candidate)) {
+                return "帽子";
+            }
+            return candidate;
+        }
+
+        /**
+         * 同一件东西的不同候选写法（如「腰带」「皮带」）。
+         */
+        private static List<String> sameGroup(String candidate) {
+            if (COSTUME_BELT_ITEMS.contains(candidate)) {
+                return COSTUME_BELT_ITEMS;
+            }
+            return Collections.emptyList();
+        }
+
+        /**
+         * 判断某个名称是否属于随身配件（校验时用于区分「多出来」与「漏掉」）。
+         */
+        boolean isAccessory(String value) {
+            if (!StringUtils.hasText(value)) {
+                return false;
+            }
+            for (String candidate : COSTUME_DROP_ITEMS) {
+                if (value.contains(candidate)) {
+                    return true;
+                }
+            }
+            return value.contains("包") && !containsAny(value, COSTUME_KEEP_EXCEPTIONS);
+        }
+
+        /**
+         * 计算「参考图中没有出现」的服装类候选单品。
+         */
+        void fillAbsent() {
+            absent.clear();
+            for (String candidate : COSTUME_KEEP_ITEMS) {
+                if (!present.contains(candidate)) {
+                    absent.add(candidate);
+                }
+            }
+        }
+
+        /**
+         * 判断某个单品名是否已被参考图实物清单覆盖（用于过滤校验误报）。
+         * <p>
+         * 同一件东西的不同叫法（皮带 / 腰带）视为已覆盖。
+         */
+        boolean coversWorn(String value) {
+            if (!StringUtils.hasText(value)) {
+                return false;
+            }
+            String target = normalizeItem(value);
+            for (String item : worn) {
+                String normalized = normalizeItem(item);
+                if (normalized.contains(target) || target.contains(normalized)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * 单品名归一：把同义写法统一，避免把「皮带」误判成漏掉了「腰带」。
+         */
+        private static String normalizeItem(String value) {
+            String text = value == null ? "" : value.trim();
+            for (String alias : COSTUME_ITEM_ALIAS.keySet()) {
+                text = text.replace(alias, COSTUME_ITEM_ALIAS.get(alias));
+            }
+            return text;
+        }
+
+        List<String> getWorn() {
+            return worn;
+        }
+
+        Set<String> getPresent() {
+            return present;
+        }
+
+        List<String> getAbsent() {
+            return absent;
+        }
+
+        List<String> getCropped() {
+            return cropped;
+        }
+
+        Set<String> getAccessories() {
+            return accessories;
+        }
+    }
+
+    /**
+     * 生成图与参考图实物清单的差异。
+     */
+    private static final class CostumeMismatch {
+
+        /**
+         * 生成图多出来的单品
+         */
+        private final List<String> extra;
+
+        /**
+         * 生成图漏掉的单品
+         */
+        private final List<String> missing;
+
+        CostumeMismatch(List<String> extra, List<String> missing) {
+            this.extra = extra == null ? Collections.emptyList() : extra;
+            this.missing = missing == null ? Collections.emptyList() : missing;
+        }
+
+        boolean hasExtra() {
+            return !extra.isEmpty();
+        }
+
+        boolean hasMissing() {
+            return !missing.isEmpty();
+        }
+
+        List<String> getExtra() {
+            return extra;
+        }
+
+        List<String> getMissing() {
+            return missing;
+        }
     }
 
     /**
