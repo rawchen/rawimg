@@ -736,7 +736,7 @@ export const imageClothesApi = {
     params.append('costumeAssetId', String(data.costumeAssetId));
     params.append('poseAssetId', String(data.poseAssetId));
     params.append('styleCode', data.styleCode);
-    params.append('sceneCode', data.sceneCode || 'studio');
+    params.append('sceneCode', data.sceneCode || 'bedroom');
     if (data.prompt) params.append('prompt', data.prompt);
     params.append('size', data.size);
     params.append('model', data.model || 'gpt-image-2');

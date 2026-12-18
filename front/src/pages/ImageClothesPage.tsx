@@ -162,7 +162,7 @@ export function ImageClothesPage() {
   const [styles, setStyles] = useState<MaterialStyle[]>([]);
   const [styleCode, setStyleCode] = useState('realistic_portrait');
   const [scenes, setScenes] = useState<MaterialScene[]>([]);
-  const [sceneCode, setSceneCode] = useState('cafe');
+  const [sceneCode, setSceneCode] = useState('bedroom');
   const [previewPrompt, setPreviewPrompt] = useState('');
   const [promptLoading, setPromptLoading] = useState(false);
   const [promptExpanded, setPromptExpanded] = useState(false);
@@ -246,8 +246,8 @@ export function ImageClothesPage() {
         if (cancelled) return;
         setScenes(list || []);
         if (list && list.length > 0 && !list.some((s) => s.code === sceneCode)) {
-          // 默认保持「咖啡馆」，若不存在则回退到第一项
-          const fallback = list.find((s) => s.code === 'cafe') || list[0];
+          // 默认保持「卧室」，若不存在则回退到第一项
+          const fallback = list.find((s) => s.code === 'bedroom') || list[0];
           setSceneCode(fallback.code);
         }
       } catch (error) {
