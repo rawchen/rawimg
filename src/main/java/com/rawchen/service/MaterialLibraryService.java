@@ -39,6 +39,14 @@ public interface MaterialLibraryService {
     MaterialAsset getBySourceId(String libraryType, String sourceId);
 
     /**
+     * 按图片URL反查素材（历史记录回写素材库图片时使用）
+     *
+     * @param url 素材正式图或缩略图地址
+     * @return 命中的素材，未命中返回null
+     */
+    MaterialAsset getByUrl(String url);
+
+    /**
      * 批量按ID查询素材
      */
     List<MaterialAsset> listByIds(List<Long> ids);

@@ -767,6 +767,10 @@ export const materialApi = {
   asset: (id: number) =>
     api.get<MaterialAsset>(`/material-library/asset/${id}`) as unknown as Promise<MaterialAsset>,
 
+  // 按图片URL反查素材（历史记录回写素材库图片时使用）
+  assetByUrl: (url: string) =>
+    api.get<MaterialAsset | null>('/material-library/asset-by-url', { params: { url } }) as unknown as Promise<MaterialAsset | null>,
+
   // 换装风格列表
   styles: () =>
     api.get<MaterialStyle[]>('/material-library/styles') as unknown as Promise<MaterialStyle[]>,

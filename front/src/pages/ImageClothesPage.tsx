@@ -134,6 +134,46 @@ const getActualSize = (baseSize: string, resolution: string) => {
   }
 };
 
+// 反推实际尺寸对应的 base size 和 resolution（与 getActualSize 映射保持一致）
+const reverseActualSize = (actualSize: string): { baseSize: string; resolution: string } => {
+  const reverseMap: Record<string, { baseSize: string; resolution: string }> = {
+    '1024x1024': { baseSize: '1024x1024', resolution: '1K' },
+    '1536x1024': { baseSize: '1536x1024', resolution: '1K' },
+    '1024x1536': { baseSize: '1024x1536', resolution: '1K' },
+    '1536x864': { baseSize: '1536x864', resolution: '1K' },
+    '864x1536': { baseSize: '864x1536', resolution: '1K' },
+    '2560x1440': { baseSize: '1536x864', resolution: '2K' },
+    '1440x2560': { baseSize: '864x1536', resolution: '2K' },
+    '3840x2160': { baseSize: '1536x864', resolution: '4K' },
+    '2160x3840': { baseSize: '864x1536', resolution: '4K' },
+    // 兼容历史记录中的旧尺寸（16:9 / 9:16）
+    '1920x1080': { baseSize: '1536x864', resolution: '1K' },
+    '1080x1920': { baseSize: '864x1536', resolution: '1K' },
+  };
+  return reverseMap[actualSize] || { baseSize: '1024x1536', resolution: '1K' };
+};
+
+// 解析历史记录中的参考图地址列表
+const parseReferenceUrls = (referenceImageUrls: string | null | undefined): string[] => {
+  if (!referenceImageUrls) return [];
+  try {
+    const parsed = JSON.parse(referenceImageUrls);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((url) => typeof url === 'string' && url.trim());
+    }
+  } catch {
+    return [];
+  }
+  return [];
+};
+
+// 从提示词中取出「• 风格：」「• 背景：」段落内容（与后端拼接格式对应）
+const extractPromptSection = (prompt: string, label: string): string | null => {
+  if (!prompt) return null;
+  const match = prompt.match(new RegExp(`•\\s*${label}：([^\\n]*)`));
+  return match ? match[1].trim() : null;
+};
+
 // 根据分辨率计算实际的模型代码
 const getEffectiveModelCode = (model: string, resolution: string): string => {
   if (resolution === '1K') return model;
@@ -532,6 +572,130 @@ export function ImageClothesPage() {
     } else if (pickerTarget === 'pose') {
       setPoseAsset(asset);
     }
+  };
+
+  // 按图片地址反查素材库素材（历史记录回写用）
+  const lookupAssetByUrl = async (url: string | null | undefined): Promise<MaterialAsset | null> => {
+    if (!url) return null;
+    try {
+      return await materialApi.assetByUrl(url);
+    } catch (error) {
+      console.error('Failed to lookup material asset by url:', error);
+      return null;
+    }
+  };
+
+  // 查看历史记录：回写宽幅、人物/服装/姿态素材、风格、背景等参数
+  const handleUseHistoryRecord = async (record: ImageTaskRecord) => {
+    // 宽幅：从记录的实际尺寸反推比例 + 分辨率
+    if (record.size) {
+      const { baseSize, resolution } = reverseActualSize(record.size);
+      setSelectedSize(baseSize);
+      setSelectedResolution(resolution);
+    }
+
+    // 模型
+    if (record.model) {
+      setSelectedModel(record.model.toLowerCase().includes('gemini') ? 'gemini-2.5-flash-image' : 'gpt-image-2');
+    }
+
+    // 结果图
+    setResultImage(ensureHttpsUrl(record.resultImageUrl));
+
+    // 参考图：素材库模式为 [服装, 姿态]，上传模式为 [服装1, 服装2...]
+    const refUrls = parseReferenceUrls(record.referenceImageUrls);
+
+    // 并行反查素材库素材（人物 / 服装 / 姿态）
+    const [personMaterial, ...refMaterials] = await Promise.all([
+      lookupAssetByUrl(record.originalImageUrl),
+      ...refUrls.map(url => lookupAssetByUrl(url)),
+    ]);
+
+    // 人物图：命中人物素材库时回写为素材，否则按上传图片处理
+    const personUrl = ensureHttpsUrl(record.originalImageUrl);
+    if (personMaterial && personMaterial.groupType === 'portrait') {
+      setPersonAsset(personMaterial);
+      setPersonImage(personMaterial.thumbUrl || personMaterial.fullUrl || personUrl);
+      setPersonImageUrl(null);
+    } else {
+      setPersonAsset(null);
+      setPersonImage(personUrl);
+      setPersonImageUrl(personUrl);
+    }
+
+    let restoredCostume: MaterialAsset | null = null;
+    let restoredPose: MaterialAsset | null = null;
+    const uploadedClothes: string[] = [];
+    refMaterials.forEach((asset, index) => {
+      if (asset && asset.groupType === 'costume') {
+        restoredCostume = asset;
+      } else if (asset && asset.groupType === 'pose') {
+        restoredPose = asset;
+      } else {
+        uploadedClothes.push(refUrls[index]);
+      }
+    });
+
+    // 服装：素材库图片优先，否则回写为上传的服装图片
+    if (restoredCostume) {
+      setCostumeAsset(restoredCostume);
+      setClothesImages([]);
+      setClothesImageUrls([]);
+    } else {
+      setCostumeAsset(null);
+      const httpsClothes = uploadedClothes
+        .map(url => ensureHttpsUrl(url))
+        .filter((url): url is string => !!url);
+      setClothesImages(httpsClothes);
+      setClothesImageUrls(httpsClothes);
+    }
+
+    // 姿态
+    setPoseAsset(restoredPose);
+
+    // 风格 / 背景：素材库模式下由后端拼接到提示词中，反向解析回填
+    const prompt = record.prompt || '';
+    const isMaterialMode = prompt.includes('请根据提供的 3 张参考图') || !!restoredCostume || !!restoredPose;
+    if (isMaterialMode) {
+      let styleList = styles;
+      if (styleList.length === 0) {
+        try {
+          styleList = await materialApi.styles();
+          setStyles(styleList || []);
+        } catch {
+          styleList = [];
+        }
+      }
+      const styleText = extractPromptSection(prompt, '风格');
+      if (styleText === null) {
+        // 未追加风格段落 = 选择「无预设（跟随参考图）」
+        setStyleCode('none');
+      } else {
+        const matchedStyle = styleList.find(s => s.stylePrompt && s.stylePrompt.trim() === styleText);
+        if (matchedStyle) setStyleCode(matchedStyle.code);
+      }
+
+      let sceneList = scenes;
+      if (sceneList.length === 0) {
+        try {
+          sceneList = await materialApi.scenes();
+          setScenes(sceneList || []);
+        } catch {
+          sceneList = [];
+        }
+      }
+      const sceneText = extractPromptSection(prompt, '背景');
+      if (sceneText === null) {
+        // 未追加背景段落 = 选择「跟随参考图」
+        setSceneCode('none');
+      } else {
+        const matchedScene = sceneList.find(s => s.scenePrompt && s.scenePrompt.trim() === sceneText);
+        if (matchedScene) setSceneCode(matchedScene.code);
+      }
+    }
+
+    setHistoryDetailModalVisible(false);
+    setHistoryModalVisible(false);
   };
 
   // 下载结果
@@ -1325,13 +1489,9 @@ export function ImageClothesPage() {
             </div>
             <button
               onClick={() => {
-                if (selectedHistory.originalImageUrl) {
-                  setPersonImage(ensureHttpsUrl(selectedHistory.originalImageUrl));
-                  setPersonImageUrl(ensureHttpsUrl(selectedHistory.originalImageUrl));
-                  setResultImage(ensureHttpsUrl(selectedHistory.resultImageUrl));
+                if (selectedHistory) {
+                  handleUseHistoryRecord(selectedHistory);
                 }
-                setHistoryDetailModalVisible(false);
-                setHistoryModalVisible(false);
               }}
               className="w-full py-2.5 bg-gradient-to-r from-purple-500 to-indigo-600 text-white rounded-lg font-medium hover:shadow-lg transition-all"
             >

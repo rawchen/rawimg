@@ -75,6 +75,14 @@ public class MaterialLibraryController {
     }
 
     /**
+     * 按图片URL反查素材（历史记录回写素材库图片时使用，未命中返回null）
+     */
+    @GetMapping("/asset-by-url")
+    public R<MaterialAsset> assetByUrl(@RequestParam("url") String url) {
+        return R.ok(materialLibraryService.getByUrl(url));
+    }
+
+    /**
      * 换装风格列表（前端下拉框）
      */
     @GetMapping("/styles")

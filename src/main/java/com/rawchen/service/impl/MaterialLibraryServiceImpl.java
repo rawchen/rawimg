@@ -131,6 +131,19 @@ public class MaterialLibraryServiceImpl extends ServiceImpl<MaterialAssetMapper,
     }
 
     @Override
+    public MaterialAsset getByUrl(String url) {
+        if (!StringUtils.hasText(url)) {
+            return null;
+        }
+        String trimmed = url.trim();
+        LambdaQueryWrapper<MaterialAsset> wrapper = new LambdaQueryWrapper<>();
+        wrapper.and(w -> w.eq(MaterialAsset::getFullUrl, trimmed)
+                        .or().eq(MaterialAsset::getThumbUrl, trimmed))
+                .last("LIMIT 1");
+        return materialAssetMapper.selectOne(wrapper);
+    }
+
+    @Override
     public List<MaterialAsset> listByIds(List<Long> ids) {
         if (ids == null || ids.isEmpty()) {
             return Collections.emptyList();
