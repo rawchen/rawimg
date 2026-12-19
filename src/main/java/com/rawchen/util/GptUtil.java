@@ -188,11 +188,13 @@ public class GptUtil {
 
             String fullUrl = apiUrl + "/v1/images/edits";
             String effectiveApiKey = getApiKeyBySizeAndModel(null, model);
+            // 上游模型名由数据库配置解析（GPT 家族不带分辨率后缀，Nano 家族按档位带后缀）
+            String effectiveModel = getEffectiveModel(model, null);
             HttpRequest request = HttpRequest.post(fullUrl)
                     .header("Authorization", "Bearer " + effectiveApiKey)
                     .form("image", imageFile)
                     .form("mask", maskFile)
-                    .form("model", model)
+                    .form("model", effectiveModel)
                     .form("prompt", fullPrompt)
                     .form("input_fidelity", "high")
                     .timeout(10 * 60 * 1000);

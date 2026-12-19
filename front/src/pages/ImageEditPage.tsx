@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { message, Spin, Modal, Image, Pagination, Empty, Popover } from 'antd';
 import {
   CloudUploadOutlined,
@@ -10,7 +10,15 @@ import {
   ClearOutlined, RollbackOutlined, RetweetOutlined,
 } from '@ant-design/icons';
 import { Paintbrush, Square, CircleDot, LucideIcon } from 'lucide-react';
-import { userApi, ImageTaskRecord, imageEditApi, modelPriceApi, balanceApi, BalanceStats } from '@/api';
+import {
+  userApi,
+  ImageTaskRecord,
+  imageEditApi,
+  modelPriceApi,
+  balanceApi,
+  BalanceStats,
+  ImageModelCatalogItem,
+} from '@/api';
 import demoBefore from '@/assets/image-edit/before.jpg';
 import demoAfter from '@/assets/image-edit/after.jpg';
 import rmbCircle from '@/assets/media/rmb-circle.svg';
@@ -108,6 +116,15 @@ interface MaskPath {
 const MASK_COLOR = 'rgba(255, 140, 0, 0.5)';
 const MASK_COLOR_SOLID = 'rgba(255, 140, 0, 1)';
 
+// 局部改图固定按 1K 档位计费（上游 /v1/images/edits 未指定 size）
+const EDIT_RESOLUTION = '1K';
+
+// 判断是否为 Nano（Google）系列模型
+const isNanoModelCode = (model: string): boolean => {
+  const m = (model || '').toLowerCase();
+  return m.includes('gemini') || m.includes('nano');
+};
+
 export function ImageEditPage() {
   const { startFlash } = useTitleFlash();
   const { isAuthenticated } = useAuth();
@@ -143,6 +160,32 @@ export function ImageEditPage() {
   const [prompt, setPrompt] = useState('');
   const [selectedModel, setSelectedModel] = useState('gpt-image-2');
 
+  // 可用模型目录（模型列表与价格实时来自后台配置）
+  const [modelCatalog, setModelCatalog] = useState<ImageModelCatalogItem[]>([]);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  // 下拉菜单关闭延时，避免鼠标快速移动时菜单闪退
+  const modelMenuCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // 当前模型所属家族（GPT / Nano）
+  const currentFamily: 'gpt' | 'nano' = useMemo(() => {
+    const item = modelCatalog.find((i) => i.modelCode === selectedModel);
+    if (item) return item.family;
+    return isNanoModelCode(selectedModel) ? 'nano' : 'gpt';
+  }, [modelCatalog, selectedModel]);
+
+  // 当前家族下可选择的模型列表
+  const familyModels = useMemo(
+    () => modelCatalog.filter((item) => item.family === currentFamily),
+    [modelCatalog, currentFamily],
+  );
+
+  // 当前模型对应的价格档位（局部改图固定 1K）
+  const currentOption = useMemo(() => {
+    const item = modelCatalog.find((i) => i.modelCode === selectedModel);
+    if (!item) return undefined;
+    return item.options.find((o) => o.resolution === EDIT_RESOLUTION);
+  }, [modelCatalog, selectedModel]);
+
   // 任务状态
   const [loading, setLoading] = useState(false);
   const [taskSubmitTime, setTaskSubmitTime] = useState<number | null>(null);
@@ -152,6 +195,25 @@ export function ImageEditPage() {
   const [modelPrice, setModelPrice] = useState<number>(0);
   const [balanceStats, setBalanceStats] = useState<BalanceStats | null>(null);
 
+  // 模型下拉菜单的展开控制（鼠标移入展开，移出延时关闭，避免快速移动时闪退）
+  const openModelMenu = () => {
+    if (modelMenuCloseTimer.current) {
+      clearTimeout(modelMenuCloseTimer.current);
+      modelMenuCloseTimer.current = null;
+    }
+    if (!loading) setModelMenuOpen(true);
+  };
+
+  const closeModelMenu = () => {
+    if (modelMenuCloseTimer.current) {
+      clearTimeout(modelMenuCloseTimer.current);
+    }
+    modelMenuCloseTimer.current = setTimeout(() => {
+      setModelMenuOpen(false);
+      modelMenuCloseTimer.current = null;
+    }, 180);
+  };
+
   // 登录弹窗状态
   const [showAuthModal, setShowAuthModal] = useState(false);
 
@@ -159,9 +221,13 @@ export function ImageEditPage() {
   useEffect(() => {
     const loadData = async () => {
       try {
-        // 获取价格（无需登录）
-        const priceRes = await modelPriceApi.getPrice(selectedModel);
-        setModelPrice(priceRes.price);
+        // 价格优先取模型目录（后台实时配置），目录缺失时回退到价格查询接口
+        if (currentOption) {
+          setModelPrice(currentOption.price);
+        } else {
+          const priceRes = await modelPriceApi.getPrice(selectedModel);
+          setModelPrice(priceRes.price);
+        }
 
         // 获取余额（需要登录，未登录时静默失败）
         if (isAuthenticated) {
@@ -175,7 +241,46 @@ export function ImageEditPage() {
       }
     };
     loadData();
-  }, [selectedModel, isAuthenticated]);
+  }, [selectedModel, isAuthenticated, currentOption]);
+
+  // 加载可用模型目录（模型列表与价格实时来自后台配置）
+  useEffect(() => {
+    const loadCatalog = async () => {
+      try {
+        const data = await modelPriceApi.getCatalog();
+        const list = data || [];
+        setModelCatalog(list);
+        // 校正当前选中的模型：若已不在目录中，回退到同家族的第一个可用模型
+        setSelectedModel((current) => {
+          if (list.some((item) => item.modelCode === current)) {
+            return current;
+          }
+          const family = isNanoModelCode(current) ? 'nano' : 'gpt';
+          const fallback = list.find((item) => item.family === family);
+          return fallback ? fallback.modelCode : current;
+        });
+      } catch (error) {
+        console.error('Failed to load model catalog:', error);
+      }
+    };
+    loadCatalog();
+  }, []);
+
+  // 切换 GPT / Nano 家族（自动选中该家族下第一个可用模型）
+  const handleToggleModelFamily = () => {
+    if (loading) return;
+    const targetFamily: 'gpt' | 'nano' = currentFamily === 'gpt' ? 'nano' : 'gpt';
+    const candidates = modelCatalog.filter((item) => item.family === targetFamily);
+    if (candidates.length > 0) {
+      const matched =
+        candidates.find((item) => item.options.some((o) => o.resolution === EDIT_RESOLUTION)) ||
+        candidates[0];
+      setSelectedModel(matched.modelCode);
+      return;
+    }
+    // 模型目录为空时的兜底
+    setSelectedModel(targetFamily === 'gpt' ? 'gpt-image-2' : 'gemini-2.5-flash-image');
+  };
 
   // 对比滑块
   const [sliderPosition, setSliderPosition] = useState(50);
@@ -767,6 +872,12 @@ export function ImageEditPage() {
 
     if (!prompt.trim()) {
       message.warning('请输入提示词');
+      return;
+    }
+
+    // 校验当前模型是否已配置价格
+    if (modelCatalog.length > 0 && !currentOption) {
+      message.warning('该模型未配置价格，请切换模型');
       return;
     }
 
@@ -1362,25 +1473,104 @@ export function ImageEditPage() {
                     <HistoryOutlined />
                     生成历史
                   </button>
-                  {/* 模型切换 */}
+                  {/* 模型切换开关 + 模型下拉选择 */}
                   <div
-                    onClick={() => !loading && setSelectedModel(selectedModel === 'gpt-image-2' ? 'gemini-2.5-flash-image' : 'gpt-image-2')}
-                    className={`relative flex items-center w-[68px] h-7 rounded-full transition-colors ${
-                      loading ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
-                    } ${selectedModel === 'gpt-image-2' ? 'bg-orange-500' : 'bg-purple-500'}`}
+                    className="flex items-center gap-2 relative"
+                    onMouseEnter={openModelMenu}
+                    onMouseLeave={closeModelMenu}
                   >
-                    <span className={`absolute text-xs font-medium transition-all select-none ${
-                      selectedModel === 'gpt-image-2'
-                        ? 'left-2 text-white'
-                        : 'left-8 text-white'
-                    }`}>
-                      {selectedModel === 'gpt-image-2' ? 'GPT' : 'Nano'}
-                    </span>
-                    <div className={`absolute w-5 h-5 bg-white rounded-full shadow transition-transform duration-300 ease-in-out ${
-                      selectedModel === 'gpt-image-2'
-                        ? 'translate-x-[2.75rem]'
-                        : 'translate-x-1'
-                    }`}/>
+                    <div
+                      onClick={handleToggleModelFamily}
+                      title="点击切换 GPT / Nano，鼠标移入可选择具体模型"
+                      className={`relative flex items-center w-[68px] h-7 rounded-full transition-colors ${
+                        loading
+                          ? 'opacity-50 cursor-not-allowed'
+                          : 'cursor-pointer'
+                      } ${currentFamily === 'gpt' ? 'bg-orange-500' : 'bg-purple-500'}`}
+                    >
+                      <span
+                        className={`absolute text-xs font-medium transition-all select-none ${
+                          currentFamily === 'gpt'
+                            ? 'left-2 text-white'
+                            : 'left-8 text-white'
+                        }`}
+                      >
+                        {currentFamily === 'gpt' ? 'GPT' : 'Nano'}
+                      </span>
+                      <div
+                        className={`absolute w-5 h-5 bg-white rounded-full shadow transition-transform duration-300 ease-in-out ${
+                          currentFamily === 'gpt'
+                            ? 'translate-x-[2.75rem]'
+                            : 'translate-x-1'
+                        }`}
+                      />
+                    </div>
+
+                    {/* 模型下拉列表：模型与价格均实时来自后台配置 */}
+                    <div
+                      className={`absolute right-0 bottom-full z-50 w-[240px] pb-2 transition-all ${
+                        modelMenuOpen
+                          ? 'opacity-100 visible'
+                          : 'opacity-0 invisible pointer-events-none'
+                      }`}
+                      onMouseEnter={openModelMenu}
+                      onMouseLeave={closeModelMenu}
+                    >
+                      <div className="rounded-xl border border-gray-200 bg-white shadow-xl overflow-hidden">
+                        <div className="px-3 py-2 text-[11px] text-gray-400 border-b border-gray-100 flex items-center justify-between">
+                          <span>
+                            {currentFamily === 'gpt' ? 'GPT 模型' : 'Nano 模型'}
+                          </span>
+                          <span>价格</span>
+                        </div>
+                        <div className="max-h-[300px] overflow-y-auto py-1">
+                          {familyModels.length === 0 ? (
+                            <div className="px-3 py-4 text-xs text-gray-400 text-center">
+                              暂无可用模型
+                            </div>
+                          ) : (
+                            familyModels.map((item) => {
+                              const option = item.options.find(
+                                (o) => o.resolution === EDIT_RESOLUTION,
+                              );
+                              const disabled = !option;
+                              const active = item.modelCode === selectedModel;
+                              return (
+                                <button
+                                  key={item.modelCode}
+                                  type="button"
+                                  disabled={disabled}
+                                  onClick={() => {
+                                    if (disabled) return;
+                                    setSelectedModel(item.modelCode);
+                                    setModelMenuOpen(false);
+                                  }}
+                                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors ${
+                                    active
+                                      ? 'bg-orange-50 text-orange-600 font-medium'
+                                      : disabled
+                                        ? 'text-gray-300 cursor-not-allowed'
+                                        : 'text-gray-700 hover:bg-gray-50'
+                                  }`}
+                                >
+                                  <span
+                                    className="truncate"
+                                    title={item.modelName || item.modelCode}
+                                  >
+                                    {item.modelName || item.modelCode}
+                                  </span>
+                                  <span className="shrink-0 text-[11px] text-gray-400">
+                                    {option
+                                      ? `¥${option.price.toFixed(2)}`
+                                      : '未配置'}
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>

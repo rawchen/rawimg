@@ -1,15 +1,15 @@
 package com.rawchen.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.rawchen.dto.ImageModelOption;
 import com.rawchen.entity.ImageTask;
-import com.rawchen.entity.ModelPrice;
 import com.rawchen.entity.R;
 import com.rawchen.entity.SysUser;
 import com.rawchen.service.AsyncImageTaskExecutor;
 import com.rawchen.service.ConsumeLogService;
+import com.rawchen.service.ImageModelResolver;
 import com.rawchen.service.ImageTaskRejectHandler;
 import com.rawchen.service.ImageTaskService;
-import com.rawchen.service.ModelPriceService;
 import com.rawchen.service.UserBalanceService;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
@@ -35,7 +35,7 @@ public class ImageEditAsyncController {
     private final ImageTaskService imageTaskService;
     private final AsyncImageTaskExecutor asyncImageTaskExecutor;
     private final UserBalanceService userBalanceService;
-    private final ModelPriceService modelPriceService;
+    private final ImageModelResolver imageModelResolver;
     private final ConsumeLogService consumeLogService;
     private final ImageTaskRejectHandler imageTaskRejectHandler;
 
@@ -69,9 +69,13 @@ public class ImageEditAsyncController {
             return R.badRequest("请输入提示词");
         }
 
+        // 解析该模型的价格点（价格模型代码 / 上游模型 / 密钥通道均由数据库配置驱动）
+        // 局部改图不指定尺寸，统一按 1K 档位计费
+        ImageModelOption modelOption = imageModelResolver.resolve(model, null);
+
         // 获取模型价格并检查余额
-        BigDecimal cost = modelPriceService.getPrice(model);
-        if (cost.compareTo(BigDecimal.ZERO) == 0) {
+        BigDecimal cost = modelOption.getPrice();
+        if (cost == null || cost.compareTo(BigDecimal.ZERO) == 0) {
             return R.badRequest("未配置该模型的价格: " + model);
         }
 
@@ -102,9 +106,8 @@ public class ImageEditAsyncController {
         imageTaskService.save(task);
 
         // 创建消费日志
-        ModelPrice price = modelPriceService.getByModelCode(model);
-        consumeLogService.createLog(user.getId(), taskId, "edit", model,
-                price != null ? price.getModelName() : model, null, cost);
+        consumeLogService.createLog(user.getId(), taskId, "edit", modelOption.getPriceModelCode(),
+                modelOption.getModelName() != null ? modelOption.getModelName() : model, null, cost);
 
         // 异步执行任务（队列满时立即拒绝并退还费用，绝不让 HTTP 线程代跑）
         try {
