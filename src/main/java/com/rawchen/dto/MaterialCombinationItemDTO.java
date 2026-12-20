@@ -19,9 +19,14 @@ public class MaterialCombinationItemDTO {
     private String name;
 
     /**
-     * 颜色，如「白色」
+     * 颜色，如「白底红花」
      */
     private String color;
+
+    /**
+     * 图案 / 配色细节，如「红色小碎花」「红白竖条纹」
+     */
+    private String pattern;
 
     /**
      * 材质，如「棉」

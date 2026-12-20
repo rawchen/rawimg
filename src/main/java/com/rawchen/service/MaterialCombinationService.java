@@ -95,9 +95,9 @@ public class MaterialCombinationService {
     private static final String DEFAULT_MODEL = "gpt-image-2";
 
     /**
-     * 最多可解析的参考图数量
+     * 最多可解析的参考图数量（同时也是图像接口的参考图上限，故与「AI 生成素材」保持一致）
      */
-    private static final int MAX_REFERENCE = 10;
+    private static final int MAX_REFERENCE = 5;
 
     /**
      * 生成时最多使用的参考图数量（图像接口参考图上限）
@@ -130,11 +130,19 @@ public class MaterialCombinationService {
     private static final String ANALYZE_SYSTEM_PROMPT =
             "你是时尚素材库的服装单品识别助手。请根据用户提供的实拍图，逐件列出图中出现的服装单品。\n"
                     + "只输出一个 JSON 对象，不要输出任何解释文字，格式为："
-                    + "{\"items\":[{\"name\":\"单品名\",\"color\":\"颜色\",\"material\":\"材质\",\"style\":\"款式特征\"}]}。\n"
+                    + "{\"items\":[{\"name\":\"单品名\",\"color\":\"颜色\",\"pattern\":\"图案/配色细节\",\"material\":\"材质\",\"style\":\"款式特征\"}]}。\n"
                     + "要求：\n"
                     + "- name 使用简体中文常用服装名，尽量不带颜色，如「衬衫」「吊带」「外套」「短裙」「裤子」"
                     + "「袜子」「丝袜」「T恤」「马甲」「连衣裙」「西装裤」等；\n"
-                    + "- color 填主要颜色（无法判断时为空字符串）；\n"
+                    + "- color 填主要颜色（无法判断时为空字符串）。"
+                    + "【重要】一件衣服上如果同时存在两种及以上颜色，必须把颜色全部写出来，不能只写其中一种：\n"
+                    + "  · 白色底红色花朵 → color 写「白底红花」，不要只写「白色」；\n"
+                    + "  · 红白相间的条纹 → color 写「红白条纹色」；\n"
+                    + "  · 白色拼接红色 → color 写「白红拼色」；\n"
+                    + "  · 米色底蓝色格纹 → color 写「米底蓝格纹」；\n"
+                    + "  · 渐变或大面积色块拼接时写「主色+辅色」，如「黑粉拼色」。\n"
+                    + "  宁可写得详细也不要丢色；实在看不清就写最接近的完整配色。\n"
+                    + "- pattern 填图案细节（没有印花/条纹/格纹时为空字符串），如「红色小碎花」「红白竖条纹」「纯色无图案」；\n"
                     + "- material 填主要材质（无法判断时为空字符串）；\n"
                     + "- style 填款式特征，如「宽松」「短款」「高腰」「修身」（无法判断时为空字符串）；\n"
                     + "- 一张图最多列 " + MAX_ITEMS_PER_IMAGE + " 件，按「外层→内层→上装→下装→腿部→足部」顺序排列；\n"
@@ -152,7 +160,48 @@ public class MaterialCombinationService {
      * 组合服装生成提示词（基础文案，单品清单部分动态拼装）
      */
     private static final String PROMPT_COMBINATION =
-            "生成一张「隐形模特悬浮服装」素材图。";
+            "生成一张「隐形模特悬浮服装」素材图。画面中只有服装本身，模特完全不可见"
+                    + "（无头、无手、无身体、无皮肤、无任何人体部位），"
+                    + "服装按真人穿着时的轮廓、比例与层间距悬浮陈列在画面中央。";
+
+    /**
+     * 构图与人体比例要求
+     * <p>
+     * 重点解决：侧身不正、裙摆与鞋子挤在一起、下装过短、头身比失真等问题。
+     * 用「画布百分比」明确垂直分区，是让模型真正拉开各单件间距最有效的写法。
+     */
+    private static final String PROMPT_COMPOSITION =
+            "\n【构图与人体比例（必须严格遵守，任何一条不满足即为废图）】\n"
+                    + "0. 先在脑中想象一个身高 170cm 的标准成人模特身体（只是看不见而已），"
+                    + "所有服装都「穿」在这个身体上，并保持真人穿着时的层间距与高度关系。\n"
+                    + "1. 视角：严格正面平视、正对镜头，画面左右对称；不要侧身、不要半侧身、不要仰拍俯拍、不要广角畸变或透视变形。\n"
+                    + "2. 高度：整组服装从最上端（肩线/领口）到最下端（鞋底）的总高度占画面的 85%~90%，居中排列，上下各留 5% 左右空白；"
+                    + "整组服装必须完整入镜、不得裁切；整体轮廓是修长的成人全身比例（宽高比约 1:3 ~ 1:3.5），不要矮胖、不要上下挤压。\n"
+                    + "3. 比例：肩宽约 1.5 个头宽、腰臀比自然，衣长/裙长/裤长符合成人实际尺寸；"
+                    + "不要出现头大身小、下装过短、鞋子过大、衣身被横向拉伸等畸形比例。\n"
+                    + "4. 垂直布局（把画面高度看成 100%，自上而下分区）：\n"
+                    + "   ① 0%~8%   顶部留白，完全空白，不画任何东西（画面里没有头）；\n"
+                    + "   ② 8%~38%  上装区（吊带 / 衬衫 / T恤 / 外套等）；\n"
+                    + "   ③ 38%~60% 下装区（短裙 / 裤子 / 外套下半段）；\n"
+                    + "   ④ 60%~78% 腿部区（丝袜 / 袜子 / 光腿），这一段是必须露出来的空档；\n"
+                    + "   ⑤ 78%~90% 鞋子区；\n"
+                    + "   ⑥ 90%~100% 底部留白。\n"
+                    + "5. 间距硬性要求：\n"
+                    + "   - 上装下摆与下装腰头之间必须有一段能看见背景的空隙，约为上半身长度的 1/3；\n"
+                    + "   - 下装下摆（裙摆 / 裤脚）与鞋面之间必须留出约一个小腿长度的空隙（占画面高度 12%~18%），"
+                    + "裙摆与鞋子绝对不能贴住、不能重叠、不能只靠一两厘米相连；\n"
+                    + "   - 外套与内搭之间同样保留层间距。\n"
+                    + "   - 任何两件相邻服装之间都要看得见背景，禁止把两件衣服粘成一整块或缩短间距。\n"
+                    + "6. 悬浮感：服装整体略微离开「站立位」呈悬浮陈列，但层与层之间的距离比例必须符合真实人体，"
+                    + "既不要拉得过散，也不要缩得过紧。";
+
+    /**
+     * 画面与场景要求
+     */
+    private static final String PROMPT_SCENE =
+            "\n【画面要求】极简浅灰纯色背景，除服装自身的柔和落影外无任何杂物；画面中只有服装本身，"
+                    + "无头、无手、无身体、无皮肤、无任何人体部位；服装完整不裁切，各单件之间留有清晰可见的背景空隙；"
+                    + "光线均匀柔和的时尚电商棚拍质感，版型与面料质感真实，高分辨率，2:3 竖版。";
 
     /**
      * 分类创建锁，避免并发请求重复创建「自定义」分类
@@ -288,6 +337,7 @@ public class MaterialCombinationService {
                 item = new MaterialCombinationItemVO();
                 item.setName(trimToNull(obj.getString("name")));
                 item.setColor(trimToNull(obj.getString("color")));
+                item.setPattern(trimToNull(obj.getString("pattern")));
                 item.setMaterial(trimToNull(obj.getString("material")));
                 item.setStyle(trimToNull(obj.getString("style")));
             } else {
@@ -362,7 +412,7 @@ public class MaterialCombinationService {
         List<String> referenceUrls = normalizeUrls(dto.getReferenceUrls());
         final String model = StringUtils.hasText(dto.getModel()) ? dto.getModel().trim() : DEFAULT_MODEL;
         final String batchId = UUID.randomUUID().toString().replace("-", "");
-        final String prompt = buildPrompt(selected);
+        final String prompt = buildPrompt(selected, planReferenceSlots(referenceUrls, selected));
 
         MaterialCombination record = new MaterialCombination();
         record.setBatchId(batchId);
@@ -380,7 +430,7 @@ public class MaterialCombinationService {
 
         final Long recordId = record.getId();
         try {
-            materialAiExecutor.execute(() -> runGenerate(recordId, batchId, prompt, referenceUrls, selected, model));
+            materialAiExecutor.execute(() -> runGenerate(recordId, batchId, referenceUrls, selected, model));
         } catch (Exception e) {
             log.error("组合服装生成任务提交失败: {}", e.getMessage());
             updateFailed(recordId, "系统繁忙，请稍后重试");
@@ -390,12 +440,20 @@ public class MaterialCombinationService {
 
     /**
      * 执行生成任务。
+     * <p>
+     * 参考图在这里才真正下载，因此提示词中的「参考图N」按最终提交给图像接口的顺序重新计算，
+     * 避免个别图片下载失败导致编号错位。
      */
-    private void runGenerate(Long recordId, String batchId, String prompt, List<String> referenceUrls,
+    private void runGenerate(Long recordId, String batchId, List<String> referenceUrls,
                              List<MaterialCombinationItemDTO> selected, String model) {
         long start = System.currentTimeMillis();
         try {
-            List<MultipartFile> files = buildReferenceFiles(selected, referenceUrls);
+            List<ReferenceSlot> slots = buildReferenceSlots(referenceUrls, selected);
+            String prompt = buildPrompt(selected, slots);
+            List<MultipartFile> files = new ArrayList<>();
+            for (ReferenceSlot slot : slots) {
+                files.add(slot.getFile());
+            }
             List<ImagePayload> payloads;
             if (!files.isEmpty()) {
                 // 有参考图：以参考图为视觉依据做「编辑」，再叠加提示词约束
@@ -421,10 +479,21 @@ public class MaterialCombinationService {
             extra.put("ratio", RATIO_COSTUME);
             extra.put("size", SIZE_COSTUME);
             extra.put("items", selected);
+            extra.put("referenceCount", slots.size());
+            List<Map<String, Object>> referenceMap = new ArrayList<>();
+            for (ReferenceSlot slot : slots) {
+                Map<String, Object> one = new LinkedHashMap<>();
+                one.put("position", slot.getPosition());
+                one.put("uploadIndex", slot.getUploadIndex());
+                one.put("url", slot.getUrl());
+                referenceMap.add(one);
+            }
+            extra.put("references", referenceMap);
 
             MaterialCombination update = new MaterialCombination();
             update.setId(recordId);
             update.setStatus("success");
+            update.setPrompt(prompt);
             update.setTitle(title);
             update.setImageUrl(buildThumbUrl(imageUrl));
             update.setOriginUrl(imageUrl);
@@ -452,52 +521,179 @@ public class MaterialCombinationService {
     }
 
     /**
-     * 构造生成用的参考图文件（只取「被选中的单品所属的参考图」）。
+     * 构造生成用的参考图「槽位」：把<b>含有已选单品</b>的素材图按上传顺序排好，
+     * 并记录每一张图在图像接口请求中的位置（position）与它的上传序号（uploadIndex）。
+     * <p>
+     * 之所以只传「含已选单品」的图：模型最容易犯的错是把参考图里<b>没被选中</b>的衣服也画进结果
+     * （例如只选了图2的吊带，却把图1的T恤一起画出来）。不传这些图可以从源头避免张冠李戴。
+     * <p>
+     * 提示词里的「参考图N」指的就是提交给图像接口时的第N张（position），
+     * 同时在提示词中注明它对应用户上传的第几张（uploadIndex），便于人工核对。
      */
-    private List<MultipartFile> buildReferenceFiles(List<MaterialCombinationItemDTO> selected, List<String> referenceUrls) {
-        Set<String> urls = new LinkedHashSet<>();
-        for (MaterialCombinationItemDTO item : selected) {
-            if (StringUtils.hasText(item.getSourceUrl())) {
-                urls.add(item.getSourceUrl().trim());
-            }
-        }
-        // 单品没有来源图时，退回使用全部上传的参考图
+    private List<ReferenceSlot> buildReferenceSlots(List<String> referenceUrls, List<MaterialCombinationItemDTO> selected) {
+        List<String> urls = pickReferenceUrls(referenceUrls, selected);
+        List<ReferenceSlot> slots = new ArrayList<>();
         if (urls.isEmpty()) {
-            urls.addAll(referenceUrls);
+            return slots;
         }
-        List<MultipartFile> files = new ArrayList<>();
-        int index = 0;
-        for (String url : urls) {
-            if (files.size() >= MAX_GENERATE_REFERENCE) {
+        int uploadIndex = 0;
+        for (String url : referenceUrls) {
+            uploadIndex++;
+            if (!StringUtils.hasText(url)) {
+                continue;
+            }
+            String trimmed = url.trim();
+            if (!urls.contains(trimmed)) {
+                continue;
+            }
+            if (slots.size() >= MAX_GENERATE_REFERENCE) {
                 break;
             }
+            MultipartFile file = null;
             try {
-                byte[] data = downloadBytes(presign(url));
-                files.add(new ByteArrayMultipartFile(data, "ref_" + index + guessExtension(url)));
+                byte[] data = downloadBytes(presign(trimmed));
+                file = new ByteArrayMultipartFile(data, "ref_" + (slots.size() + 1) + guessExtension(trimmed));
             } catch (Exception e) {
-                log.warn("组合服装参考图下载失败: url={}, error={}", url, e.getMessage());
+                log.warn("组合服装参考图下载失败: url={}, error={}", trimmed, e.getMessage());
             }
-            index++;
+            // 下载失败的图不占用参考图编号（否则模型看到的编号会与提示词错位）
+            if (file == null) {
+                continue;
+            }
+            slots.add(new ReferenceSlot(slots.size() + 1, uploadIndex, trimmed, file));
         }
-        return files;
+        return slots;
+    }
+
+    /**
+     * 挑出需要提交给图像接口的参考图地址（按上传顺序）。
+     * <ul>
+     *     <li>优先只取「含已选单品」的图；</li>
+     *     <li>单品没有来源图时，退回使用全部上传的参考图。</li>
+     * </ul>
+     */
+    private List<String> pickReferenceUrls(List<String> referenceUrls, List<MaterialCombinationItemDTO> selected) {
+        List<String> all = new ArrayList<>();
+        if (referenceUrls != null) {
+            for (String url : referenceUrls) {
+                if (StringUtils.hasText(url)) {
+                    all.add(url.trim());
+                }
+            }
+        }
+        Set<String> used = new LinkedHashSet<>();
+        if (selected != null) {
+            for (MaterialCombinationItemDTO item : selected) {
+                if (StringUtils.hasText(item.getSourceUrl())) {
+                    used.add(item.getSourceUrl().trim());
+                }
+            }
+        }
+        if (used.isEmpty()) {
+            return all;
+        }
+        List<String> result = new ArrayList<>();
+        for (String url : all) {
+            if (used.contains(url)) {
+                result.add(url);
+            }
+        }
+        // 已选单品的来源图可能不在上传列表里（例如前端回填的历史数据），补进来
+        for (String url : used) {
+            if (!result.contains(url)) {
+                result.add(url);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 只按「含已选单品的图」的顺序规划参考图编号（不下载文件），用于提交任务时先落一份提示词。
+     */
+    private List<ReferenceSlot> planReferenceSlots(List<String> referenceUrls, List<MaterialCombinationItemDTO> selected) {
+        List<String> urls = pickReferenceUrls(referenceUrls, selected);
+        List<ReferenceSlot> slots = new ArrayList<>();
+        int uploadIndex = 0;
+        for (String url : referenceUrls == null ? Collections.<String>emptyList() : referenceUrls) {
+            uploadIndex++;
+            if (!StringUtils.hasText(url)) {
+                continue;
+            }
+            String trimmed = url.trim();
+            if (!urls.contains(trimmed)) {
+                continue;
+            }
+            if (slots.size() >= MAX_GENERATE_REFERENCE) {
+                break;
+            }
+            slots.add(new ReferenceSlot(slots.size() + 1, uploadIndex, trimmed, null));
+        }
+        // 来源图不在上传列表里的情况
+        for (String url : urls) {
+            boolean exists = false;
+            for (ReferenceSlot slot : slots) {
+                if (slot.getUrl().equals(url)) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists && slots.size() < MAX_GENERATE_REFERENCE) {
+                slots.add(new ReferenceSlot(slots.size() + 1, 0, url, null));
+            }
+        }
+        return slots;
     }
 
     /**
      * 拼装生成提示词。
+     *
+     * @param items 用户勾选的服装单品
+     * @param slots 参考图槽位（决定提示词里的「参考图N」指向哪张图）
      */
-    private String buildPrompt(List<MaterialCombinationItemDTO> items) {
+    private String buildPrompt(List<MaterialCombinationItemDTO> items, List<ReferenceSlot> slots) {
         StringBuilder sb = new StringBuilder(PROMPT_COMBINATION);
-        sb.append("\n【画面要求】极简浅灰纯色背景；画面中只有服装本身，服装呈悬浮状态陈列在画面中央，")
-                .append("无头、无手、无身体、无皮肤、无任何人体部位；正面全身居中构图，服装完整不裁切；")
-                .append("画面干净无杂物，整体为时尚电商棚拍质感，光线均匀柔和，服装版型与面料质感真实，高分辨率。");
+        sb.append(PROMPT_COMPOSITION);
+        sb.append(PROMPT_SCENE);
+
+        // URL -> 参考图编号
+        Map<String, Integer> urlToPosition = new LinkedHashMap<>();
+        for (ReferenceSlot slot : slots) {
+            urlToPosition.put(slot.getUrl(), slot.getPosition());
+        }
+        if (!slots.isEmpty()) {
+            sb.append("\n【参考图说明】共 ").append(slots.size()).append(" 张参考图：");
+            for (ReferenceSlot slot : slots) {
+                sb.append("参考图").append(slot.getPosition());
+                if (slot.getUploadIndex() > 0) {
+                    sb.append("（用户上传的第").append(slot.getUploadIndex()).append("张素材图）");
+                }
+                sb.append("、");
+            }
+            sb.append("。下方清单已标注每一件单品来自哪张参考图，请严格按标注从对应参考图中取用该单品的颜色、材质与款式，")
+                    .append("不要把不同参考图的单品互相混淆，也不要画清单之外的服装。");
+            sb.append("\n【颜色与图案必须 1:1 复刻】清单里每一件单品的颜色、印花、条纹、格纹、拼色都"
+                    + "必须与它在参考图中的样子完全一致，不得简化为相近的纯色、不得只保留主色而丢掉次要颜色或花纹、"
+                    + "不得替换颜色、不得自创花纹；清单已写明「底色/主色+辅色」的款式（如「白底红花」「红白拼色」），"
+                    + "生成时必须把底色与花纹都画出来。若参考图上该单品是纯色，则保持纯色。");
+        }
+
         sb.append("\n【必须出现且只能出现以下服装单品（共 ").append(items.size()).append(" 件）】");
         int index = 1;
         for (MaterialCombinationItemDTO item : items) {
-            sb.append("\n").append(index++).append(". ").append(describeItem(item));
+            sb.append("\n").append(index++).append(". ");
+            Integer position = item.getSourceUrl() == null ? null : urlToPosition.get(item.getSourceUrl().trim());
+            if (position != null) {
+                sb.append("取自参考图").append(position).append(" —— ");
+            }
+            sb.append(describeItem(item));
         }
         sb.append("\n【严格禁止】包、斜挎包、双肩包、手提包、项链、耳环、戒指、帽子、围巾、丝巾、手套、手表、胸针、眼镜等随身物品一律不要出现；")
                 .append("不要出现头部、手臂、手掌、腿、脚等人体部位；")
-                .append("不要出现上面清单之外的任何服装单品，也不要替换清单中的款式或颜色。");
+                .append("不要出现上面清单之外的任何服装单品，也不要替换清单中的款式或颜色；")
+                .append("不要侧身、不要改变人体比例、不要把整组服装压缩变矮；")
+                .append("不要把裙摆/裤脚与鞋子挤在一起或粘在一起，两者之间必须保留约一个小腿长度的空隙；")
+                .append("不要把任何两件相邻服装粘成一整块；")
+                .append("不要把参考图中的印花、条纹、格纹、拼色单品简化成纯色或丢掉其中一种颜色。");
         return sb.toString();
     }
 
@@ -507,7 +703,14 @@ public class MaterialCombinationService {
     private String describeItem(MaterialCombinationItemDTO item) {
         StringBuilder sb = new StringBuilder();
         if (StringUtils.hasText(item.getColor())) {
-            sb.append(item.getColor().trim()).append(" · ");
+            sb.append(item.getColor().trim());
+            // 图案紧跟颜色，避免生成时被简化成纯色
+            if (StringUtils.hasText(item.getPattern())) {
+                sb.append("（").append(item.getPattern().trim()).append("）");
+            }
+            sb.append(" · ");
+        } else if (StringUtils.hasText(item.getPattern())) {
+            sb.append(item.getPattern().trim()).append(" · ");
         }
         sb.append(item.getName() == null ? "" : item.getName().trim());
         List<String> extra = new ArrayList<>();
@@ -604,9 +807,9 @@ public class MaterialCombinationService {
         if (selected.isEmpty()) {
             throw new IllegalArgumentException("该记录没有可复用的搭配单品");
         }
-        final String prompt = buildPrompt(selected);
         final String model = StringUtils.hasText(record.getModel()) ? record.getModel() : DEFAULT_MODEL;
         final List<String> referenceUrls = parseStringList(record.getReferenceUrls());
+        final String prompt = buildPrompt(selected, planReferenceSlots(referenceUrls, selected));
 
         // 清空旧结果，等待重新生成
         combinationMapper.update(null, Wrappers.<MaterialCombination>lambdaUpdate()
@@ -626,7 +829,7 @@ public class MaterialCombinationService {
         final String currentBatchId = record.getBatchId();
         try {
             materialAiExecutor.execute(
-                    () -> runGenerate(recordId, currentBatchId, prompt, referenceUrls, selected, model));
+                    () -> runGenerate(recordId, currentBatchId, referenceUrls, selected, model));
         } catch (Exception e) {
             log.error("组合服装重新生成任务提交失败: {}", e.getMessage());
             updateFailed(recordId, "系统繁忙，请稍后重试");
@@ -798,6 +1001,7 @@ public class MaterialCombinationService {
             MaterialCombinationItemVO vo = new MaterialCombinationItemVO();
             vo.setName(item.getName());
             vo.setColor(item.getColor());
+            vo.setPattern(item.getPattern());
             vo.setMaterial(item.getMaterial());
             vo.setStyle(item.getStyle());
             vo.setSourceUrl(item.getSourceUrl());
@@ -1107,6 +1311,55 @@ public class MaterialCombinationService {
         }
         String value = text.trim();
         return value.isEmpty() ? null : value;
+    }
+
+    /**
+     * 参考图槽位：记录一张参考图在图像接口请求中的位置与它在用户上传顺序中的序号。
+     */
+    private static final class ReferenceSlot {
+
+        /**
+         * 提交给图像接口时的参考图编号（1 起），与提示词里的「参考图N」一致
+         */
+        private final int position;
+
+        /**
+         * 用户上传顺序（1 起）
+         */
+        private final int uploadIndex;
+
+        /**
+         * 参考图地址
+         */
+        private final String url;
+
+        /**
+         * 下载后的文件（规划阶段为 null）
+         */
+        private final MultipartFile file;
+
+        ReferenceSlot(int position, int uploadIndex, String url, MultipartFile file) {
+            this.position = position;
+            this.uploadIndex = uploadIndex;
+            this.url = url;
+            this.file = file;
+        }
+
+        int getPosition() {
+            return position;
+        }
+
+        int getUploadIndex() {
+            return uploadIndex;
+        }
+
+        String getUrl() {
+            return url;
+        }
+
+        MultipartFile getFile() {
+            return file;
+        }
     }
 
     /**

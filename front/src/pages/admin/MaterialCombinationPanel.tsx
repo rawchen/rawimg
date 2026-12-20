@@ -6,7 +6,10 @@ import {
   Checkbox,
   Empty,
   Image,
+  Input,
+  Modal,
   Popconfirm,
+  Popover,
   Space,
   Spin,
   Table,
@@ -19,6 +22,7 @@ import {
   CheckCircleOutlined,
   CloseOutlined,
   DeleteOutlined,
+  EditOutlined,
   InboxOutlined,
   LoadingOutlined,
   PictureOutlined,
@@ -36,8 +40,8 @@ import {
 import { addOssThumbnailStyle } from '@/lib/utils';
 import type { UploadFile, UploadProps } from 'antd';
 
-/** 最多可上传的素材图数量 */
-const MAX_REFERENCE = 10;
+/** 最多可上传的素材图数量（同时也是图像接口的参考图上限） */
+const MAX_REFERENCE = 5;
 
 /** 生成尺寸：服装 2:3 · 1024×1536 */
 const GENERATION_SIZE = '1024x1536';
@@ -61,10 +65,18 @@ const STATUS_TEXT: Record<string, string> = {
 const itemKey = (sourceUrl: string | undefined, item: MaterialCombinationItem) =>
   `${sourceUrl || ''}||${item.name}||${item.color || ''}`;
 
-/** 单品展示文案：颜色 · 名称（材质、款式） */
+/** 单品身份键（不含颜色，用于颜色编辑时定位，编辑颜色不会导致匹配失败） */
+const itemIdentity = (sourceUrl: string | undefined, item: MaterialCombinationItem) =>
+  `${sourceUrl || ''}||${item.name}`;
+
+/** 单品展示文案：颜色（图案） · 名称（材质、款式） */
 const itemLabel = (item: MaterialCombinationItem) => {
   const parts: string[] = [];
-  if (item.color) parts.push(item.color);
+  if (item.color) {
+    parts.push(item.pattern ? `${item.color}（${item.pattern}）` : item.color);
+  } else if (item.pattern) {
+    parts.push(item.pattern);
+  }
   parts.push(item.name);
   let label = parts.join(' · ');
   const extra: string[] = [];
@@ -74,7 +86,24 @@ const itemLabel = (item: MaterialCombinationItem) => {
   return label;
 };
 
+/** 提取批次ID：兼容后端返回 { batchId } 或裸字符串两种形态 */
+const pickBatchId = (res: unknown): string => {
+  if (!res) return '';
+  if (typeof res === 'string') return res;
+  return (res as { batchId?: string }).batchId || '';
+};
+
 export default function MaterialCombinationPanel() {
+  // ---------- 记录列表 ----------
+  const [records, setRecords] = useState<MaterialCombination[]>([]);
+  const [recordLoading, setRecordLoading] = useState(false);
+  const [pagination, setPagination] = useState({ current: 1, pageSize: 10, total: 0 });
+
+  // ---------- 搭配弹窗 ----------
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  /** 正在编辑的记录（新建时为 null） */
+  const [editingRecord, setEditingRecord] = useState<MaterialCombination | null>(null);
+
   // ---------- 上传 ----------
   const [files, setFiles] = useState<UploadFile[]>([]);
   /** 上传名额计数（含上传中），多选时严格限制最多 MAX_REFERENCE 张 */
@@ -88,6 +117,16 @@ export default function MaterialCombinationPanel() {
   const [images, setImages] = useState<MaterialCombinationImage[]>([]);
   /** 用户跨图自由搭配后勾选的服装单品 */
   const [selected, setSelected] = useState<MaterialCombinationItem[]>([]);
+  /** 正在修正颜色/图案的单品（解析结果不准确时手动改） */
+  const [editing, setEditing] = useState<{
+    identity: string;
+    sourceUrl: string;
+    item: MaterialCombinationItem;
+  } | null>(null);
+  const [editDraft, setEditDraft] = useState<{ color: string; pattern: string }>({
+    color: '',
+    pattern: '',
+  });
 
   // ---------- 生成 ----------
   const [generating, setGenerating] = useState(false);
@@ -95,11 +134,6 @@ export default function MaterialCombinationPanel() {
   const [confirming, setConfirming] = useState(false);
   const pollTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
-
-  // ---------- 历史记录 ----------
-  const [records, setRecords] = useState<MaterialCombination[]>([]);
-  const [recordLoading, setRecordLoading] = useState(false);
-  const [pagination, setPagination] = useState({ current: 1, pageSize: 8, total: 0 });
 
   useEffect(() => {
     mountedRef.current = true;
@@ -129,6 +163,34 @@ export default function MaterialCombinationPanel() {
       window.clearTimeout(pollTimerRef.current);
       pollTimerRef.current = null;
     }
+  }, []);
+
+  // ==================================================================
+  // 记录列表
+  // ==================================================================
+
+  const loadRecords = useCallback(async (page = 1, size = 10) => {
+    setRecordLoading(true);
+    try {
+      const result = (await materialAdminApi.combinationRecords({ page, size })) as any;
+      if (!mountedRef.current) return;
+      // 后端返回 { content, totalElements, currentPage }，同时兼容 records/total/current 旧格式
+      setRecords(result?.content || result?.records || []);
+      setPagination({
+        current: result?.currentPage || result?.current || page,
+        pageSize: result?.size || size,
+        total: result?.totalElements ?? result?.total ?? 0,
+      });
+    } catch (error: any) {
+      message.error(error?.msg || '加载生成记录失败');
+    } finally {
+      setRecordLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadRecords(1, pagination.pageSize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ==================================================================
@@ -228,6 +290,36 @@ export default function MaterialCombinationPanel() {
     });
   };
 
+  /** 打开颜色/图案修正弹层 */
+  const openItemEdit = (sourceUrl: string, item: MaterialCombinationItem) => {
+    setEditing({ identity: itemIdentity(sourceUrl, item), sourceUrl, item });
+    setEditDraft({ color: item.color || '', pattern: item.pattern || '' });
+  };
+
+  /** 保存颜色/图案修正：同时更新解析结果与已勾选列表 */
+  const saveEdit = () => {
+    if (!editing) return;
+    const { identity, sourceUrl } = editing;
+    const color = editDraft.color.trim();
+    const pattern = editDraft.pattern.trim();
+    setImages((prev) =>
+      prev.map((img) => ({
+        ...img,
+        items: (img.items || []).map((one) =>
+          itemIdentity(one.sourceUrl || img.url, one) === identity
+            ? { ...one, color, pattern, sourceUrl }
+            : one,
+        ),
+      })),
+    );
+    setSelected((prev) =>
+      prev.map((one) =>
+        itemIdentity(one.sourceUrl, one) === identity ? { ...one, color, pattern, sourceUrl } : one,
+      ),
+    );
+    setEditing(null);
+  };
+
   // ==================================================================
   // 生成
   // ==================================================================
@@ -271,11 +363,15 @@ export default function MaterialCombinationPanel() {
     }
     setGenerating(true);
     try {
-      const { batchId } = await materialAdminApi.combinationGenerate({
+      const res = await materialAdminApi.combinationGenerate({
         referenceUrls,
         images,
         selectedItems: selected,
       });
+      const batchId = pickBatchId(res);
+      if (!batchId) {
+        throw new Error('生成批次ID为空');
+      }
       setCurrent({
         id: 0,
         batchId,
@@ -308,7 +404,11 @@ export default function MaterialCombinationPanel() {
   const handleRegenerate = async (record: MaterialCombination) => {
     setGenerating(true);
     try {
-      const { batchId } = await materialAdminApi.combinationRegenerate(record.batchId);
+      const res = await materialAdminApi.combinationRegenerate(record.batchId);
+      const batchId = pickBatchId(res);
+      if (!batchId) {
+        throw new Error('生成批次ID为空');
+      }
       setCurrent({ ...record, batchId, status: 'running', error: undefined, imageUrl: undefined });
       pollStatus(batchId);
     } catch (error: any) {
@@ -316,33 +416,6 @@ export default function MaterialCombinationPanel() {
       message.error(error?.msg || '重新生成失败');
     }
   };
-
-  // ==================================================================
-  // 历史记录
-  // ==================================================================
-
-  const loadRecords = useCallback(async (page = 1, size = 8) => {
-    setRecordLoading(true);
-    try {
-      const result = await materialAdminApi.combinationRecords({ page, size });
-      if (!mountedRef.current) return;
-      setRecords(result?.records || []);
-      setPagination({
-        current: result?.current || page,
-        pageSize: result?.size || size,
-        total: result?.total || 0,
-      });
-    } catch (error: any) {
-      message.error(error?.msg || '加载生成记录失败');
-    } finally {
-      setRecordLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadRecords(1, pagination.pageSize);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const handleRemoveRecord = async (record: MaterialCombination) => {
     try {
@@ -352,6 +425,54 @@ export default function MaterialCombinationPanel() {
     } catch (error: any) {
       message.error(error?.msg || '删除记录失败');
     }
+  };
+
+  // ==================================================================
+  // 弹窗开关
+  // ==================================================================
+
+  /** 新建搭配：清空所有状态 */
+  const openCreate = () => {
+    clearPoll();
+    setEditingRecord(null);
+    setFiles([]);
+    setImages([]);
+    setSelected([]);
+    setCurrent(null);
+    setAnalyzing(false);
+    setGenerating(false);
+    slotRef.current = 0;
+    cancelledRef.current = new Set();
+    setWorkspaceOpen(true);
+  };
+
+  /** 编辑已有搭配：回填参考图、解析结果与已选单品 */
+  const openEdit = (record: MaterialCombination) => {
+    clearPoll();
+    setEditingRecord(record);
+    const urls = record.referenceUrls || [];
+    setFiles(
+      urls.map((url, index) => ({
+        uid: `exist-${record.id}-${index}`,
+        name: `参考图${index + 1}`,
+        status: 'done',
+        url,
+        thumbUrl: addOssThumbnailStyle(url),
+      })),
+    );
+    setImages(
+      (record.images || []).map((img) => ({
+        ...img,
+        items: (img.items || []).map((item) => ({ ...item, sourceUrl: item.sourceUrl || img.url })),
+      })),
+    );
+    setSelected((record.selectedItems || []).map((item) => ({ ...item })));
+    setCurrent(record);
+    setAnalyzing(false);
+    setGenerating(false);
+    slotRef.current = urls.length;
+    cancelledRef.current = new Set();
+    setWorkspaceOpen(true);
   };
 
   // ==================================================================
@@ -381,13 +502,14 @@ export default function MaterialCombinationPanel() {
       render: (_: unknown, record: MaterialCombination) => (
         <Image.PreviewGroup>
           <div className="flex flex-wrap gap-1">
-            {(record.referenceUrls || []).slice(0, 4).map((url) => (
+            {(record.referenceUrls || []).slice(0, 4).map((url, index) => (
               <Image
-                key={url}
+                key={`${url}-${index}`}
                 src={addOssThumbnailStyle(url)}
                 width={44}
                 height={44}
                 style={{ objectFit: 'cover', borderRadius: 4 }}
+                preview={{ mask: `图${index + 1}` }}
               />
             ))}
           </div>
@@ -442,11 +564,14 @@ export default function MaterialCombinationPanel() {
     {
       title: '操作',
       key: 'action',
-      width: 190,
+      width: 260,
       render: (_: unknown, record: MaterialCombination) => {
         const isBusy = record.status === 'pending' || record.status === 'running';
         return (
           <Space size={4} wrap>
+            <Button size="small" type="link" icon={<EditOutlined />} onClick={() => openEdit(record)}>
+              搭配
+            </Button>
             <Button
               size="small"
               type="primary"
@@ -480,13 +605,12 @@ export default function MaterialCombinationPanel() {
     },
   ];
 
-  return (
-    <div className="space-y-3 pt-1">
+  const workspace = (
+    <div className="space-y-3">
       <Alert
         type="info"
         showIcon
-        banner
-        message={`上传多张素材图 → DeepSeek 逐张解析服装单品 → 自由搭配 → 生成「模特隐身悬浮服装」素材（服装 ${GENERATION_RATIO} · ${GENERATION_SIZE.replace('x', '×')}）；生成结果不会自动入库，需手动确认。`}
+        message={`上传素材图 → DeepSeek 逐张解析服装单品 → 自由搭配 → 生成「模特隐身悬浮服装」素材（服装 ${GENERATION_RATIO} · ${GENERATION_SIZE.replace('x', '×')}）；生成结果不会自动入库，需手动确认。`}
       />
 
       {/* ---------------- 1. 上传素材图 ---------------- */}
@@ -494,17 +618,20 @@ export default function MaterialCombinationPanel() {
         <div className="flex flex-wrap gap-3">
           {files
             .filter((f) => f.status === 'done' && !!f.url)
-            .map((file) => (
+            .map((file, index) => (
               <div
                 key={file.uid}
                 className="relative w-20 h-20 rounded-lg overflow-hidden border-2 border-gray-200"
               >
                 <img
                   src={file.thumbUrl || file.url}
-                  alt={file.name}
+                  alt={`参考图${index + 1}`}
                   draggable={false}
                   className="w-full h-full object-cover pointer-events-none"
                 />
+                <div className="absolute left-0 top-0 bg-black/55 text-white text-[10px] px-1 rounded-br">
+                  图{index + 1}
+                </div>
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
@@ -538,6 +665,7 @@ export default function MaterialCombinationPanel() {
         </div>
         <p className="mt-1 text-xs text-gray-400">
           最多 {MAX_REFERENCE} 张，每张图会被单独解析成一组服装单品（衬衫 / 吊带 / 外套 / 短裙 / 裤子 / 袜子 / 丝袜…）。
+          图上的序号即上传顺序，生成提示词会按「取自第N张图」的方式指定每一件单品的出处。
         </p>
         <Space className="mt-2">
           <Button
@@ -566,52 +694,111 @@ export default function MaterialCombinationPanel() {
       {/* ---------------- 2. 自由搭配 ---------------- */}
       {images.length > 0 && (
         <Card size="small" title="2. 自由搭配（每张图单独解析一组单品，可跨图勾选）">
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-            {images.map((img) => (
-              <div key={img.url} className="border border-gray-100 rounded-lg p-2">
-                <div className="flex items-center gap-2 mb-2">
-                  <Image
-                    src={addOssThumbnailStyle(img.url)}
-                    width={48}
-                    height={48}
-                    style={{ objectFit: 'cover', borderRadius: 4 }}
-                  />
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium text-gray-700">素材图</div>
-                    <div className="text-xs text-gray-400">
-                      解析出 {img.items?.length || 0} 件单品
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            {images.map((img) => {
+              const imageIndex = referenceUrls.indexOf(img.url) + 1;
+              return (
+                <div key={img.url} className="border border-gray-100 rounded-lg p-2">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Image
+                      src={addOssThumbnailStyle(img.url)}
+                      width={48}
+                      height={48}
+                      style={{ objectFit: 'cover', borderRadius: 4 }}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-gray-700">
+                        图{imageIndex > 0 ? imageIndex : '-'}
+                      </div>
+                      <div className="text-xs text-gray-400">
+                        解析出 {img.items?.length || 0} 件单品
+                      </div>
                     </div>
                   </div>
+                  {img.error ? (
+                    <div className="text-xs text-red-500">{img.error}</div>
+                  ) : (img.items?.length || 0) === 0 ? (
+                    <div className="text-xs text-gray-400">未识别到服装单品</div>
+                  ) : (
+                    <div className="flex flex-col gap-1">
+                      {img.items!.map((item) => {
+                        const key = itemKey(img.url, item);
+                        const identity = itemIdentity(img.url, item);
+                        return (
+                          <div key={key} className="flex items-center justify-between gap-1">
+                            <Checkbox
+                              checked={selectedKeys.has(key)}
+                              onChange={() => toggleItem(img.url, item)}
+                            >
+                              <span className="text-xs">{itemLabel(item)}</span>
+                            </Checkbox>
+                            <Popover
+                              open={editing?.identity === identity}
+                              onOpenChange={(open) => {
+                                if (open) {
+                                  openItemEdit(img.url, item);
+                                } else {
+                                  setEditing(null);
+                                }
+                              }}
+                              trigger="click"
+                              placement="leftTop"
+                              content={
+                                <div className="w-60 space-y-2">
+                                  <div>
+                                    <div className="text-xs text-gray-500 mb-1">
+                                      颜色（多色请写全，如「白底红花」）
+                                    </div>
+                                    <Input
+                                      size="small"
+                                      value={editDraft.color}
+                                      placeholder="白底红花"
+                                      onChange={(e) =>
+                                        setEditDraft((draft) => ({ ...draft, color: e.target.value }))
+                                      }
+                                    />
+                                  </div>
+                                  <div>
+                                    <div className="text-xs text-gray-500 mb-1">
+                                      图案（没有印花/条纹则留空）
+                                    </div>
+                                    <Input
+                                      size="small"
+                                      value={editDraft.pattern}
+                                      placeholder="红色小碎花"
+                                      onChange={(e) =>
+                                        setEditDraft((draft) => ({ ...draft, pattern: e.target.value }))
+                                      }
+                                    />
+                                  </div>
+                                  <Space>
+                                    <Button size="small" type="primary" onClick={saveEdit}>
+                                      确定
+                                    </Button>
+                                    <Button size="small" onClick={() => setEditing(null)}>
+                                      取消
+                                    </Button>
+                                  </Space>
+                                </div>
+                              }
+                            >
+                              <Tooltip title="修正颜色 / 图案">
+                                <Button size="small" type="text" icon={<EditOutlined />} className="!px-1" />
+                              </Tooltip>
+                            </Popover>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-                {img.error ? (
-                  <div className="text-xs text-red-500">{img.error}</div>
-                ) : (img.items?.length || 0) === 0 ? (
-                  <div className="text-xs text-gray-400">未识别到服装单品</div>
-                ) : (
-                  <div className="flex flex-col gap-1">
-                    {img.items!.map((item) => {
-                      const key = itemKey(img.url, item);
-                      return (
-                        <Checkbox
-                          key={key}
-                          checked={selectedKeys.has(key)}
-                          onChange={() => toggleItem(img.url, item)}
-                        >
-                          <span className="text-xs">{itemLabel(item)}</span>
-                        </Checkbox>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="mt-3 border-t border-gray-100 pt-3">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-medium text-gray-700">
-                已选 {selected.length} 件单品
-              </span>
+              <span className="text-sm font-medium text-gray-700">已选 {selected.length} 件单品</span>
               {selected.map((item) => (
                 <Tag
                   key={itemKey(item.sourceUrl, item)}
@@ -714,9 +901,30 @@ export default function MaterialCombinationPanel() {
           </div>
         </Card>
       )}
+    </div>
+  );
 
-      {/* ---------------- 生成记录 ---------------- */}
-      <Card size="small" title="组合服装生成记录">
+  return (
+    <div className="space-y-3 pt-1">
+      <Card
+        size="small"
+        title={
+          <span className="flex items-center gap-2">
+            <ThunderboltOutlined className="text-orange-500" />
+            组合服装
+          </span>
+        }
+        extra={
+          <Space>
+            <Button icon={<ReloadOutlined />} onClick={() => loadRecords(pagination.current, pagination.pageSize)}>
+              刷新
+            </Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+              新建搭配
+            </Button>
+          </Space>
+        }
+      >
         <Table
           rowKey="id"
           size="small"
@@ -735,12 +943,29 @@ export default function MaterialCombinationPanel() {
             emptyText: (
               <Empty
                 image={<InboxOutlined className="text-gray-300 text-3xl" />}
-                description="暂无组合服装生成记录"
+                description="暂无组合服装生成记录，点击右上角「新建搭配」开始"
               />
             ),
           }}
         />
       </Card>
+
+      {/* ---------------- 搭配弹窗 ---------------- */}
+      <Modal
+        title={editingRecord ? '编辑搭配' : '新建搭配'}
+        open={workspaceOpen}
+        onCancel={() => setWorkspaceOpen(false)}
+        width={1040}
+        footer={null}
+        destroyOnClose
+        /* 点击遮罩 / 按 ESC 都不关闭，只能点右上角关闭，避免误触丢失已上传素材 */
+        maskClosable={false}
+        keyboard={false}
+        closable
+        styles={{ body: { maxHeight: '72vh', overflowY: 'auto' } }}
+      >
+        {workspace}
+      </Modal>
     </div>
   );
 }

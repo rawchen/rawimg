@@ -1378,8 +1378,10 @@ export interface MaterialAiRecordDetail extends MaterialAiRecord {
 export interface MaterialCombinationItem {
   /** 单品名称，如「衬衫」「吊带」「外套」「短裙」「裤子」「袜子」「丝袜」 */
   name: string;
-  /** 颜色，如「白色」 */
+  /** 颜色，如「白底红花」 */
   color?: string;
+  /** 图案 / 配色细节，如「红色小碎花」「红白竖条纹」 */
+  pattern?: string;
   /** 材质，如「棉」 */
   material?: string;
   /** 款式特征，如「宽松长袖」 */

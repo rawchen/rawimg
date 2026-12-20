@@ -12,6 +12,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.HashMap;
+import java.util.Map;
+
 /**
  * 组合服装后台管理控制器。
  * <p>
@@ -55,9 +58,12 @@ public class AdminMaterialCombinationController {
      * （2:3 · 1024x1536）。接口立即返回批次ID，由前端轮询批次状态获取结果。
      */
     @PostMapping("/generate")
-    public R<String> generate(@RequestBody MaterialCombinationGenerateDTO dto) {
+    public R<Map<String, Object>> generate(@RequestBody MaterialCombinationGenerateDTO dto) {
         try {
-            return R.ok(materialCombinationService.start(dto));
+            String batchId = materialCombinationService.start(dto);
+            Map<String, Object> data = new HashMap<>();
+            data.put("batchId", batchId);
+            return R.ok(data);
         } catch (IllegalArgumentException e) {
             return R.badRequest(e.getMessage());
         } catch (Exception e) {
@@ -102,9 +108,12 @@ public class AdminMaterialCombinationController {
      * 复用原记录的参考图与搭配单品，只重跑图像生成。
      */
     @PostMapping("/{batchId}/regenerate")
-    public R<String> regenerate(@PathVariable("batchId") String batchId) {
+    public R<Map<String, Object>> regenerate(@PathVariable("batchId") String batchId) {
         try {
-            return R.ok(materialCombinationService.regenerate(batchId));
+            String newBatchId = materialCombinationService.regenerate(batchId);
+            Map<String, Object> data = new HashMap<>();
+            data.put("batchId", newBatchId);
+            return R.ok(data);
         } catch (IllegalArgumentException e) {
             return R.badRequest(e.getMessage());
         } catch (Exception e) {
