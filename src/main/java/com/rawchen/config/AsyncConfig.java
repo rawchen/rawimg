@@ -93,8 +93,7 @@ public class AsyncConfig {
     }
 
     /**
-     * 素材库 AI 生成专用线程池
-     * <p>
+     * 素材库 AI 生成专用线程池     * <p>
      * 用于「上传系列实拍图 → gpt-image-2 生成人物/服装/姿态素材 → DeepSeek 解析标签」
      * 这一整条链路。单个目标（生成图片 + 解析标签）耗时可达数分钟，
      * 因此绝不能在 HTTP 线程里同步执行：
@@ -118,6 +117,35 @@ public class AsyncConfig {
         executor.setAwaitTerminationSeconds(120);
         executor.initialize();
         log.info("Material AI executor initialized: core=3, max=3, queue=16, reject=AbortPolicy");
+        return executor;
+    }
+
+    /**
+     * 组合服装「逐图解析」专用线程池
+     * <p>
+     * 用于「上传多张素材图 → DeepSeek 逐张解析服装单品」这一段：
+     * <ul>
+     *     <li>core == max == 6：一次最多 10 张图，按 6 路并行解析，整体耗时可控；</li>
+     *     <li>队列 32：允许多次解析请求排队；</li>
+     *     <li>CallerRunsPolicy：队列满时由调用线程（HTTP 线程）自己执行解析任务。
+     *         这里之所以可以兜底同步执行，是因为解析接口本身就需要等待全部图片解析完成，
+     *         调用线程反正要阻塞等待，不会像图像生成那样把 HTTP 线程拖住几十分钟。</li>
+     * </ul>
+     */
+    @Bean("materialAnalysisExecutor")
+    public ThreadPoolTaskExecutor materialAnalysisExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(6);
+        executor.setMaxPoolSize(6);
+        executor.setQueueCapacity(32);
+        executor.setThreadNamePrefix("material-analysis-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.setKeepAliveSeconds(60);
+        executor.setAllowCoreThreadTimeOut(true);
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(60);
+        executor.initialize();
+        log.info("Material analysis executor initialized: core=6, max=6, queue=32, reject=CallerRuns");
         return executor;
     }
 }

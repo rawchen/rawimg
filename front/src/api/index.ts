@@ -1210,6 +1210,69 @@ export const materialAdminApi = {
    */
   removeAiRecords: (ids: number[]) =>
     api.delete<void>('/admin/material-library/ai-records/batch', { data: ids }) as unknown as Promise<void>,
+
+  // ==========================================================================
+  // 组合服装（多图解析 → 自由搭配 → 生成组合服装素材）
+  // ==========================================================================
+
+  /**
+   * 解析服装单品：上传多张素材图，每张图单独用 DeepSeek 解析出一组服装单品。
+   */
+  combinationAnalyze: (referenceUrls: string[]) =>
+    api.post<MaterialCombinationAnalyze>(
+      '/admin/material-library/combinations/analyze',
+      { referenceUrls }
+    ) as unknown as Promise<MaterialCombinationAnalyze>,
+
+  /**
+   * 生成组合服装：提交用户勾选的搭配单品，后端拼装提示词调用 gpt-image 生成
+   * 「模特隐身悬浮服装」素材（2:3 · 1024x1536）。返回批次ID供轮询。
+   */
+  combinationGenerate: (data: MaterialCombinationGenerateRequest) =>
+    api.post<{ batchId: string }>(
+      '/admin/material-library/combinations/generate',
+      data
+    ) as unknown as Promise<{ batchId: string }>,
+
+  /**
+   * 组合服装批次状态查询。
+   */
+  combinationStatus: (batchId: string) =>
+    api.get<MaterialCombination>(
+      `/admin/material-library/combinations/${batchId}`
+    ) as unknown as Promise<MaterialCombination>,
+
+  /**
+   * 确认入库：生成结果默认不落库，用户点击「确认入库」后写入服装素材库（自定义小类）。
+   * 重复确认是幂等的。
+   */
+  combinationConfirm: (batchId: string) =>
+    api.post<MaterialCombination>(
+      `/admin/material-library/combinations/${batchId}/confirm`
+    ) as unknown as Promise<MaterialCombination>,
+
+  /**
+   * 重新生成：复用原记录的参考图与搭配单品，只重跑图像生成。
+   */
+  combinationRegenerate: (batchId: string) =>
+    api.post<{ batchId: string }>(
+      `/admin/material-library/combinations/${batchId}/regenerate`
+    ) as unknown as Promise<{ batchId: string }>,
+
+  /**
+   * 组合服装生成记录分页列表。
+   */
+  combinationRecords: (params?: { page?: number; size?: number }) =>
+    api.get<PageResponse<MaterialCombination>>(
+      '/admin/material-library/combinations',
+      { params }
+    ) as unknown as Promise<PageResponse<MaterialCombination>>,
+
+  /**
+   * 删除组合服装生成记录（已入库素材保留）。
+   */
+  removeCombination: (id: number) =>
+    api.delete<void>(`/admin/material-library/combinations/${id}`) as unknown as Promise<void>,
 };
 
 /** AI 生成素材请求参数 */
@@ -1309,6 +1372,85 @@ export interface MaterialAiRecordItem {
 /** AI 生成记录明细（含各素材类型的历史生成结果） */
 export interface MaterialAiRecordDetail extends MaterialAiRecord {
   items: MaterialAiRecordItem[];
+}
+
+/** 组合服装 - 单件服装单品 */
+export interface MaterialCombinationItem {
+  /** 单品名称，如「衬衫」「吊带」「外套」「短裙」「裤子」「袜子」「丝袜」 */
+  name: string;
+  /** 颜色，如「白色」 */
+  color?: string;
+  /** 材质，如「棉」 */
+  material?: string;
+  /** 款式特征，如「宽松长袖」 */
+  style?: string;
+  /** 该单品所属的参考图URL */
+  sourceUrl?: string;
+}
+
+/** 组合服装 - 单张参考图的解析结果（前端渲染成一组多选列表） */
+export interface MaterialCombinationImage {
+  /** 参考图URL */
+  url: string;
+  /** 该图解析出的服装单品 */
+  items: MaterialCombinationItem[];
+  /** 解析失败原因 */
+  error?: string;
+}
+
+/** 组合服装 - 解析结果 */
+export interface MaterialCombinationAnalyze {
+  /** 每张参考图的解析结果 */
+  images: MaterialCombinationImage[];
+}
+
+/** 组合服装 - 生成请求 */
+export interface MaterialCombinationGenerateRequest {
+  /** 参考图URL列表 */
+  referenceUrls: string[];
+  /** 每张参考图的解析结果（留档用） */
+  images?: MaterialCombinationImage[];
+  /** 用户自由搭配后勾选的服装单品 */
+  selectedItems: MaterialCombinationItem[];
+  /** 图像模型，默认 gpt-image-2 */
+  model?: string;
+}
+
+/** 组合服装 - 生成记录 / 批次状态 */
+export interface MaterialCombination {
+  id: number;
+  batchId: string;
+  /** pending=排队中 running=生成中 success=成功 failed=失败 */
+  status: 'pending' | 'running' | 'success' | 'failed';
+  /** 原始参考图URL列表 */
+  referenceUrls?: string[];
+  /** 每张参考图的解析结果 */
+  images?: MaterialCombinationImage[];
+  /** 用户最终搭配的服装单品 */
+  selectedItems?: MaterialCombinationItem[];
+  /** 本次使用的生成提示词 */
+  prompt?: string;
+  model?: string;
+  /** 生成尺寸（如 1024x1536） */
+  size?: string;
+  /** 画面比例（如 2:3） */
+  ratio?: string;
+  /** 标题（搭配单品拼接） */
+  title?: string;
+  /** 预览图URL */
+  imageUrl?: string;
+  /** 原图URL */
+  originUrl?: string;
+  extra?: string;
+  /** 失败原因 */
+  error?: string;
+  /** 确认入库后的素材ID */
+  assetId?: number;
+  /** 是否已确认入库 */
+  confirmed?: boolean;
+  /** 耗时（毫秒） */
+  costMs?: number;
+  createTime?: string;
 }
 
 // Admin Model Price API

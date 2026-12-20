@@ -43,6 +43,7 @@ import {
   MaterialAiRecordDetail,
 } from '@/api';
 import { AdminLayout } from '@/components/layout/AdminLayout';
+import MaterialCombinationPanel from './MaterialCombinationPanel';
 import { addOssThumbnailStyle, removeOssProcessStyle } from '@/lib/utils';
 import { Fancybox } from '@fancyapps/ui';
 import '@fancyapps/ui/dist/fancybox/fancybox.css';
@@ -143,6 +144,9 @@ const AI_MAX_REFERENCE = 5;
 
 /** 「AI 生成记录」Tab 的 key */
 const AI_RECORD_TAB_KEY = 'ai-records';
+
+/** 「组合服装」Tab 的 key */
+const COMBINATION_TAB_KEY = 'combination';
 
 /** 默认每页条数（各 Tab 统一） */
 const DEFAULT_PAGE_SIZE = 10;
@@ -291,8 +295,8 @@ export function MaterialLibraryAdminPage() {
   const categoryGroupType = currentGroup.key;
 
   const fetchCategories = useCallback(async () => {
-    // 「AI 生成记录」Tab 使用独立数据源，沿用上一次加载的分类供分类管理弹窗使用
-    if (groupType === AI_RECORD_TAB_KEY) {
+    // 「AI 生成记录」「组合服装」Tab 使用独立数据源，沿用上一次加载的分类供分类管理弹窗使用
+    if (groupType === AI_RECORD_TAB_KEY || groupType === COMBINATION_TAB_KEY) {
       return;
     }
     const seq = ++categoriesRequestSeqRef.current;
@@ -309,8 +313,8 @@ export function MaterialLibraryAdminPage() {
   }, [groupType]);
 
   const fetchAssets = useCallback(async () => {
-    // 「AI 生成记录」Tab 使用独立数据源
-    if (groupType === AI_RECORD_TAB_KEY) {
+    // 「AI 生成记录」「组合服装」Tab 使用独立数据源
+    if (groupType === AI_RECORD_TAB_KEY || groupType === COMBINATION_TAB_KEY) {
       return;
     }
     const selectedCategory = parseCategoryValue(categoryKey);
@@ -444,6 +448,10 @@ export function MaterialLibraryAdminPage() {
     setAiRecordSelectedKeys([]);
     if (key === AI_RECORD_TAB_KEY) {
       fetchAiRecords(1, aiRecordPagination.pageSize);
+      return;
+    }
+    // 「组合服装」Tab 自带独立的数据源（解析 / 生成 / 记录）
+    if (key === COMBINATION_TAB_KEY) {
       return;
     }
     // 立即清空上一个 Tab 的分类，避免新数据返回前下拉框显示错误分组的分类
@@ -1488,7 +1496,7 @@ export function MaterialLibraryAdminPage() {
           }
           extra={
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {groupType !== AI_RECORD_TAB_KEY && (
+              {groupType !== AI_RECORD_TAB_KEY && groupType !== COMBINATION_TAB_KEY && (
                 <>
                   <Input
                     placeholder="搜索标题 / 原标题 / 来源ID"
@@ -1565,10 +1573,13 @@ export function MaterialLibraryAdminPage() {
             items={[
               ...GROUP_TABS.map((g) => ({ key: g.key, label: g.label })),
               { key: AI_RECORD_TAB_KEY, label: 'AI 生成记录' },
+              { key: COMBINATION_TAB_KEY, label: '组合服装' },
             ]}
           />
 
-          {groupType === AI_RECORD_TAB_KEY ? (
+          {groupType === COMBINATION_TAB_KEY ? (
+            <MaterialCombinationPanel />
+          ) : groupType === AI_RECORD_TAB_KEY ? (
             <Table
               columns={aiRecordColumns}
               dataSource={aiRecordList}
