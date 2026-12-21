@@ -52,6 +52,8 @@ public class SecurityConfig {
                         .antMatchers("/*.js", "/*.css", "/*.png", "/*.jpg", "/*.ico").permitAll()
                         // 放行所有前端路由（非 API 和非静态资源）
                         .antMatchers("/id/**", "/favorites", "/recharge", "/enhance", "/create", "/remove", "/expand", "/matting", "/restore", "/edit", "/beauty", "/clothes", "/music", "/admin/**", "/profile/**", "/not-found", "/like", "/hot", "/down").permitAll()
+                        // 图集列表等前端路由（必须放行，否则未登录/过期 token 时会被 Security 拦成 401 JSON）
+                        .antMatchers("/galleries", "/galleries/**").permitAll()
                         .antMatchers("/api/admin/**").hasAnyRole("ADMIN", "STAFF")
                         .anyRequest().authenticated()
                 )

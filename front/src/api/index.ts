@@ -138,7 +138,27 @@ export const galleryApi = {
 
   download: (id: number) =>
     api.post<{ downloadLink: string }>(`/galleries/${id}/download`) as unknown as Promise<{ downloadLink: string }>,
+
+  /** 发布图集到公共图集列表 */
+  publishGallery: (data: {
+    taskId?: string;
+    imageUrls?: string[];
+    title?: string;
+    description?: string;
+    prompt?: string;
+    /** 是否一并存储参考图（默认 true） */
+    storeReferenceImages?: boolean;
+    referenceImageUrls?: string[];
+  }) =>
+    api.post<GalleryPublishResult>('/galleries/publish', data) as unknown as Promise<GalleryPublishResult>,
 };
+
+/** 发布图集结果 */
+export interface GalleryPublishResult {
+  galleryId: number;
+  coverUrl: string;
+  duplicated: boolean;
+}
 
 // Comment API
 export const commentApi = {

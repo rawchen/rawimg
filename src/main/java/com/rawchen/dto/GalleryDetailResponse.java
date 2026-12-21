@@ -18,6 +18,26 @@ public class GalleryDetailResponse {
     private Integer commentCount;
     private Integer downloadCount;
     private LocalDateTime createTime;
+    /**
+     * 提示词（完整）
+     */
+    private String prompt;
+    /**
+     * 画面比例，如 1:1 / 16:9
+     */
+    private String ratio;
+    /**
+     * 生成模型代码
+     */
+    private String model;
+    /**
+     * 发布日期
+     */
+    private LocalDateTime publishTime;
+    /**
+     * 参考图URL列表（发布时勾选“存储参考图”才有值）
+     */
+    private List<String> referenceImageUrls;
     private boolean vip;
     private boolean locked;
     private Integer previewLimit;

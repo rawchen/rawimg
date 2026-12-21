@@ -18,4 +18,20 @@ public class GalleryResponse {
     private Integer commentCount;
     private Integer downloadCount;
     private LocalDateTime createTime;
+    /**
+     * 提示词（列表可截断展示）
+     */
+    private String prompt;
+    /**
+     * 画面比例，如 1:1 / 16:9
+     */
+    private String ratio;
+    /**
+     * 生成模型代码
+     */
+    private String model;
+    /**
+     * 发布日期
+     */
+    private LocalDateTime publishTime;
 }

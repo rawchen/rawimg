@@ -1,5 +1,6 @@
 package com.rawchen.service.impl;
 
+import com.alibaba.fastjson.JSON;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.StringUtils;
@@ -8,14 +9,19 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.rawchen.dto.GalleryCreateRequest;
 import com.rawchen.dto.GalleryDetailResponse;
 import com.rawchen.dto.GalleryImageDto;
+import com.rawchen.dto.GalleryPublishRequest;
+import com.rawchen.dto.GalleryPublishResponse;
 import com.rawchen.dto.TopGalleriesByAccess;
 import com.rawchen.entity.Gallery;
 import com.rawchen.entity.GalleryImage;
+import com.rawchen.entity.ImageTask;
 import com.rawchen.mapper.GalleryMapper;
 import com.rawchen.service.AccessLogService;
 import com.rawchen.service.ConfigService;
 import com.rawchen.service.GalleryImageService;
 import com.rawchen.service.GalleryService;
+import com.rawchen.service.GalleryTitleService;
+import com.rawchen.service.ImageTaskService;
 import com.rawchen.service.UserActionService;
 import com.rawchen.service.UserService;
 import lombok.RequiredArgsConstructor;
@@ -38,6 +44,8 @@ public class GalleryServiceImpl extends ServiceImpl<GalleryMapper, Gallery> impl
     private final UserActionService userActionService;
     private final AccessLogService accessLogService;
     private final ConfigService configService;
+    private final ImageTaskService imageTaskService;
+    private final GalleryTitleService galleryTitleService;
 
     @Override
     public IPage<Gallery> getGalleries(int page, int size, String sortBy) {
@@ -134,6 +142,11 @@ public class GalleryServiceImpl extends ServiceImpl<GalleryMapper, Gallery> impl
         response.setCommentCount(gallery.getCommentCount());
         response.setDownloadCount(gallery.getDownloadCount());
         response.setCreateTime(gallery.getCreateTime());
+        response.setPrompt(gallery.getPrompt());
+        response.setRatio(gallery.getRatio());
+        response.setModel(gallery.getModel());
+        response.setPublishTime(gallery.getPublishTime() != null ? gallery.getPublishTime() : gallery.getCreateTime());
+        response.setReferenceImageUrls(parseUrlArray(gallery.getReferenceImageUrls()));
         response.setVip(vip);
         response.setPreviewLimit(previewLimit);
 
@@ -190,6 +203,120 @@ public class GalleryServiceImpl extends ServiceImpl<GalleryMapper, Gallery> impl
         }
 
         return gallery;
+    }
+
+    @Override
+    @Transactional
+    public GalleryPublishResponse publishGallery(GalleryPublishRequest request, Long userId) {
+        if (request == null) {
+            throw new RuntimeException("发布参数不能为空");
+        }
+
+        String prompt = StringUtils.isNotBlank(request.getPrompt()) ? request.getPrompt().trim() : null;
+        String ratio = null;
+        String model = null;
+        String sourceTaskId = null;
+        String taskReferenceImageUrls = null;
+        List<String> imageUrls = new ArrayList<>();
+
+        // 1. 来源任务：校验归属与状态，取提示词 / 比例 / 模型 / 图片
+        if (StringUtils.isNotBlank(request.getTaskId())) {
+            ImageTask task = imageTaskService.getByTaskId(request.getTaskId().trim());
+            if (task == null) {
+                throw new RuntimeException("任务不存在");
+            }
+            if (userId == null || !userId.equals(task.getUserId())) {
+                throw new RuntimeException("无权发布该任务的图片");
+            }
+            if (!"done".equals(task.getStatus())) {
+                throw new RuntimeException("任务尚未完成，无法发布");
+            }
+            sourceTaskId = task.getTaskId();
+            if (prompt == null) {
+                prompt = task.getPrompt();
+            }
+            ratio = sizeToRatio(task.getSize());
+            model = task.getModel();
+            taskReferenceImageUrls = task.getReferenceImageUrls();
+            if (StringUtils.isNotBlank(task.getResultImageUrl())) {
+                for (String url : task.getResultImageUrl().split(",")) {
+                    String normalized = normalizeImageUrl(url);
+                    if (normalized != null) {
+                        imageUrls.add(normalized);
+                    }
+                }
+            }
+        }
+
+        // 2. 显式传入的图片（来源任务已提供图片时忽略，避免重复入库）
+        if (imageUrls.isEmpty() && request.getImageUrls() != null) {
+            for (String url : request.getImageUrls()) {
+                String normalized = normalizeImageUrl(url);
+                if (normalized != null) {
+                    imageUrls.add(normalized);
+                }
+            }
+        }
+
+        // 3. 去重
+        imageUrls = imageUrls.stream().distinct().collect(Collectors.toList());
+        if (imageUrls.isEmpty()) {
+            throw new RuntimeException("没有可发布的图片");
+        }
+
+        // 3.5 参考图：勾选“存储参考图”时随图集一并保存（默认勾选）
+        boolean storeReferenceImages = request.getStoreReferenceImages() == null || request.getStoreReferenceImages();
+        List<String> referenceImageUrls = new ArrayList<>();
+        if (storeReferenceImages) {
+            referenceImageUrls.addAll(parseUrlArray(taskReferenceImageUrls));
+            if (referenceImageUrls.isEmpty() && request.getReferenceImageUrls() != null) {
+                referenceImageUrls.addAll(request.getReferenceImageUrls());
+            }
+            referenceImageUrls = referenceImageUrls.stream()
+                    .map(this::normalizeImageUrl)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .collect(Collectors.toList());
+        }
+
+        // 4. 幂等：同一任务重复发布时直接返回已存在的图集
+        if (sourceTaskId != null) {
+            Gallery existing = getOne(new LambdaQueryWrapper<Gallery>()
+                    .eq(Gallery::getPublisherId, userId)
+                    .eq(Gallery::getSourceTaskId, sourceTaskId)
+                    .last("LIMIT 1"));
+            if (existing != null) {
+                return new GalleryPublishResponse(existing.getId(), existing.getCoverUrl(), true);
+            }
+        }
+
+        // 5. 创建图集
+        Gallery gallery = new Gallery();
+        gallery.setTitle(buildPublishTitle(request.getTitle(), prompt, model, ratio));
+        gallery.setDescription(StringUtils.isNotBlank(request.getDescription()) ? request.getDescription().trim() : null);
+        gallery.setCoverUrl(imageUrls.get(0));
+        gallery.setPrompt(truncatePrompt(prompt));
+        gallery.setRatio(ratio);
+        gallery.setModel(model);
+        gallery.setPublisherId(userId);
+        gallery.setSourceTaskId(sourceTaskId);
+        gallery.setPublishTime(LocalDateTime.now());
+        gallery.setReferenceImageUrls(referenceImageUrls.isEmpty() ? null : JSON.toJSONString(referenceImageUrls));
+        gallery.setStatus(Gallery.GalleryStatus.PUBLISHED);
+        save(gallery);
+
+        // 6. 保存图集图片（首张为封面预览图）
+        for (int i = 0; i < imageUrls.size(); i++) {
+            GalleryImage image = new GalleryImage();
+            image.setGalleryId(gallery.getId());
+            image.setUrl(imageUrls.get(i));
+            image.setThumbnailUrl(imageUrls.get(i));
+            image.setSortOrder(i);
+            image.setIsPreview(true);
+            galleryImageService.save(image);
+        }
+
+        return new GalleryPublishResponse(gallery.getId(), gallery.getCoverUrl(), false);
     }
 
     @Override
@@ -650,5 +777,103 @@ public class GalleryServiceImpl extends ServiceImpl<GalleryMapper, Gallery> impl
         response.setDescription(image.getDescription());
         response.setSortOrder(image.getSortOrder());
         return response;
+    }
+
+    /**
+     * 解析JSON数组字符串为URL列表（解析失败返回空列表）
+     */
+    private List<String> parseUrlArray(String jsonArray) {
+        if (StringUtils.isBlank(jsonArray)) {
+            return new ArrayList<>();
+        }
+        try {
+            List<String> urls = JSON.parseArray(jsonArray, String.class);
+            return urls == null ? new ArrayList<>() : urls;
+        } catch (Exception e) {
+            return new ArrayList<>();
+        }
+    }
+
+    /**
+     * 规范化图片URL（补全 https 前缀，去除空值）
+     */
+    private String normalizeImageUrl(String url) {
+        if (StringUtils.isBlank(url)) {
+            return null;
+        }
+        String trimmed = url.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            trimmed = "https://" + trimmed;
+        }
+        return trimmed;
+    }
+
+    /**
+     * 根据图片尺寸换算画面比例，如 1536x864 -> 16:9
+     */
+    private String sizeToRatio(String size) {
+        if (StringUtils.isBlank(size)) {
+            return null;
+        }
+        String[] parts = size.toLowerCase().split("x");
+        if (parts.length != 2) {
+            return null;
+        }
+        try {
+            int width = Integer.parseInt(parts[0].trim());
+            int height = Integer.parseInt(parts[1].trim());
+            if (width <= 0 || height <= 0) {
+                return null;
+            }
+            int gcd = gcd(width, height);
+            return (width / gcd) + ":" + (height / gcd);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private int gcd(int a, int b) {
+        while (b != 0) {
+            int temp = b;
+            b = a % b;
+            a = temp;
+        }
+        return a;
+    }
+
+    /**
+     * 提示词入库裁剪（数据库字段长度限制）
+     */
+    private String truncatePrompt(String prompt) {
+        if (prompt == null) {
+            return null;
+        }
+        return prompt.length() > 2000 ? prompt.substring(0, 2000) : prompt;
+    }
+
+    /**
+     * 生成图集标题（未自定义时由 DeepSeek 概括，失败则降级为提示词摘要）
+     */
+    private String buildPublishTitle(String customTitle, String prompt, String model, String ratio) {
+        if (StringUtils.isNotBlank(customTitle)) {
+            String title = customTitle.trim();
+            return title.length() > 100 ? title.substring(0, 100) : title;
+        }
+        // 优先让 DeepSeek 概括一个标题（而不是照抄提示词）
+        String aiTitle = galleryTitleService.generate(prompt, model, ratio);
+        if (StringUtils.isNotBlank(aiTitle)) {
+            return aiTitle.length() > 100 ? aiTitle.substring(0, 100) : aiTitle;
+        }
+        if (StringUtils.isBlank(prompt)) {
+            return "AI 创作";
+        }
+        String brief = prompt.trim().replaceAll("\\s+", " ");
+        if (brief.length() > 16) {
+            brief = brief.substring(0, 16) + "…";
+        }
+        return brief;
     }
 }

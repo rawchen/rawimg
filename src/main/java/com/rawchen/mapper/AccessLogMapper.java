@@ -44,14 +44,14 @@ public interface AccessLogMapper extends BaseMapper<AccessLog> {
      * 统计独立访客数
      * DISTINCT去重计数，保留@Select
      */
-    @Select("SELECT COUNT(DISTINCT ip) FROM access_log WHERE create_time >= #{startTime} AND deleted = 0")
+    @Select("SELECT COUNT(DISTINCT ip_address) FROM access_log WHERE create_time >= #{startTime} AND deleted = 0")
     long countUniqueVisitorsSince(@Param("startTime") LocalDateTime startTime);
 
     /**
      * 统计最近30天的访问量趋势
      * GROUP BY日期分组，一次性查询30天数据
      */
-    @Select("SELECT DATE(create_time) as date, COUNT(*) as views, COUNT(DISTINCT ip) as uv FROM access_log WHERE create_time >= #{startDate} AND deleted = 0 GROUP BY DATE(create_time) ORDER BY date")
+    @Select("SELECT DATE(create_time) as date, COUNT(*) as views, COUNT(DISTINCT ip_address) as uv FROM access_log WHERE create_time >= #{startDate} AND deleted = 0 GROUP BY DATE(create_time) ORDER BY date")
     List<Map<String, Object>> findTrendChart(@Param("startDate") LocalDateTime startDate);
 
     /**

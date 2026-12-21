@@ -18,6 +18,7 @@ import {
   LoadingOutlined,
   ClearOutlined,
   AppstoreOutlined,
+  PictureOutlined,
 } from "@ant-design/icons";
 import {
   imageCreateApi,
@@ -33,6 +34,7 @@ import rmbCircle from "@/assets/media/rmb-circle.svg";
 import { addOssThumbnailStyle, removeOssProcessStyle } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { AuthModal } from "@/components/auth/AuthModal";
+import { PublishGalleryModal } from "@/components/gallery/PublishGalleryModal";
 import useFancybox from "@/hooks/useFancybox";
 import { Fancybox } from "@fancyapps/ui";
 import "@fancyapps/ui/dist/fancybox/fancybox.css";
@@ -261,6 +263,13 @@ export function ImageCreatePage() {
   const [selectedModel, setSelectedModel] = useState("gpt-image-2"); // 模型选择
   const [generateCount, setGenerateCount] = useState(1); // 生成数量，默认为1
   const [createdImage, setCreatedImage] = useState<string | null>(null);
+  const [currentTaskId, setCurrentTaskId] = useState<string | null>(null); // 当前生成任务ID（发布图集用）
+  const [publishModalVisible, setPublishModalVisible] = useState(false);
+  const [publishTarget, setPublishTarget] = useState<{
+    taskId?: string | null;
+    prompt?: string | null;
+    imageUrls?: string[];
+  }>({});
   const [loading, setLoading] = useState(false);
   const [taskSubmitTime, setTaskSubmitTime] = useState<number | null>(null); // 任务提交时间戳
   const [currentElapsed, setCurrentElapsed] = useState<number>(0); // 当前耗时（秒）
@@ -886,6 +895,7 @@ export function ImageCreatePage() {
         effectiveModel,
         generateCount,
       );
+      setCurrentTaskId(taskId);
       message.info("任务已提交，可稍后在生成历史查看");
 
       // 轮询任务结果
@@ -1001,11 +1011,35 @@ export function ImageCreatePage() {
     setUploadedImages([]);
     setUploadedOssUrls([]);
     setCreatedImage(null);
+    setCurrentTaskId(null);
     setCurrentInspiration(null);
     setUploadingIndex(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
+  };
+
+  // 打开发布图集弹窗（未登录时先弹登录框）
+  const handleOpenPublish = (target: {
+    taskId?: string | null;
+    prompt?: string | null;
+    imageUrls?: string[];
+  }) => {
+    if (!isAuthenticated) {
+      setShowAuthModal(true);
+      return;
+    }
+    setPublishTarget(target);
+    setPublishModalVisible(true);
+  };
+
+  // 将结果图片URL拆分为数组
+  const splitImageUrls = (urlString?: string | null): string[] => {
+    if (!urlString) return [];
+    return urlString
+      .split(",")
+      .map((u) => u.trim())
+      .filter(Boolean);
   };
 
   // 选择模板
@@ -1515,6 +1549,22 @@ export function ImageCreatePage() {
                     >
                       <DownloadOutlined />
                       下载图片
+                    </button>
+                  )}
+
+                  {createdImage && (
+                    <button
+                      onClick={() =>
+                        handleOpenPublish({
+                          taskId: currentTaskId,
+                          prompt,
+                          imageUrls: splitImageUrls(createdImage),
+                        })
+                      }
+                      className="text-sm text-gray-500 hover:text-orange-600 flex items-center gap-1"
+                    >
+                      <PictureOutlined />
+                      发布图集
                     </button>
                   )}
 
@@ -2387,15 +2437,40 @@ export function ImageCreatePage() {
             </div>
 
             {/* 使用按钮 */}
-            <button
-              onClick={() => handleUseHistoryPrompt(selectedHistory)}
-              className="w-full py-2.5 bg-gradient-to-r from-amber-500 to-orange-600 text-white rounded-lg font-medium hover:shadow-lg transition-all"
-            >
-              使用此提示词
-            </button>
+            <div className="flex items-center gap-2">
+              {selectedHistory.resultImageUrl && (
+                <button
+                  onClick={() =>
+                    handleOpenPublish({
+                      taskId: selectedHistory.taskId,
+                      prompt: selectedHistory.prompt,
+                      imageUrls: splitImageUrls(selectedHistory.resultImageUrl),
+                    })
+                  }
+                  className="flex-1 py-2.5 border border-gray-300 rounded-lg text-gray-700 font-medium hover:bg-gray-50 transition-colors"
+                >
+                  发布图集
+                </button>
+              )}
+              <button
+                onClick={() => handleUseHistoryPrompt(selectedHistory)}
+                className="flex-1 py-2.5 bg-gradient-to-r from-amber-500 to-orange-600 text-white rounded-lg font-medium hover:shadow-lg transition-all"
+              >
+                使用此提示词
+              </button>
+            </div>
           </div>
         )}
       </Modal>
+
+      {/* 发布图集弹窗 */}
+      <PublishGalleryModal
+        open={publishModalVisible}
+        onClose={() => setPublishModalVisible(false)}
+        taskId={publishTarget.taskId}
+        prompt={publishTarget.prompt}
+        imageUrls={publishTarget.imageUrls}
+      />
 
       {/* 登录弹窗 */}
       <AuthModal

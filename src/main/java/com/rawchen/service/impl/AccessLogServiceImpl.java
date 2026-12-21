@@ -10,6 +10,7 @@ import com.rawchen.mapper.AccessLogMapper;
 import com.rawchen.service.AccessLogService;
 import com.rawchen.util.IpUtil;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -22,7 +23,7 @@ import java.util.Map;
  */
 @Service
 @RequiredArgsConstructor
-
+@Slf4j
 public class AccessLogServiceImpl extends ServiceImpl<AccessLogMapper, AccessLog> implements AccessLogService {
 
     @Autowired
@@ -30,25 +31,34 @@ public class AccessLogServiceImpl extends ServiceImpl<AccessLogMapper, AccessLog
 
     @Override
     public void logAccess(Long userId, Long galleryId, String ip, String userAgent, String action) {
-        AccessLog log = new AccessLog();
-        log.setIp(ip);
-        log.setUserAgent(userAgent);
-        log.setAction(action);
-        log.setRegion(ipUtil.getRegion(ip));
-        log.setUserId(userId);
-        log.setGalleryId(galleryId);
-        save(log);
+        try {
+            AccessLog accessLog = new AccessLog();
+            accessLog.setIp(ip);
+            accessLog.setUserAgent(userAgent);
+            accessLog.setAction(action);
+            accessLog.setRegion(ipUtil.getRegion(ip));
+            accessLog.setUserId(userId);
+            accessLog.setGalleryId(galleryId);
+            save(accessLog);
+        } catch (Exception e) {
+            // 访问日志属于旁路统计，写入失败不应影响主业务（如图集列表/详情）
+            log.warn("记录访问日志失败: action={}, ip={}, err={}", action, ip, e.getMessage());
+        }
     }
 
     @Override
     public void logCardKeyAccess(Long userId, String ip, String userAgent, String action) {
-        AccessLog log = new AccessLog();
-        log.setIp(ip);
-        log.setUserAgent(userAgent);
-        log.setAction(action);
-        log.setRegion(ipUtil.getRegion(ip));
-        log.setUserId(userId);
-        save(log);
+        try {
+            AccessLog accessLog = new AccessLog();
+            accessLog.setIp(ip);
+            accessLog.setUserAgent(userAgent);
+            accessLog.setAction(action);
+            accessLog.setRegion(ipUtil.getRegion(ip));
+            accessLog.setUserId(userId);
+            save(accessLog);
+        } catch (Exception e) {
+            log.warn("记录卡密访问日志失败: action={}, ip={}, err={}", action, ip, e.getMessage());
+        }
     }
 
     @Override

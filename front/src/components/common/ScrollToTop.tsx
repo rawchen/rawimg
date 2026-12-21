@@ -1,28 +1,43 @@
 import { useState, useEffect } from 'react';
 import { ArrowUpOutlined } from '@ant-design/icons';
 
-export function ScrollToTop() {
+const SCROLL_CONTAINER_ID = 'scroll-container';
+
+/**
+ * 全站滚动容器（App.tsx 中的 <main id="scroll-container">）。
+ * 由于 html/body 被设置为 overflow: hidden，实际滚动的是该容器而不是 window，
+ * 因此需要监听该容器的 scroll 事件并对它执行滚动。
+ */
+function getScrollContainer(): HTMLElement | null {
+  return document.getElementById(SCROLL_CONTAINER_ID);
+}
+
+export function ScrollToTop({ threshold = 200 }: { threshold?: number }) {
   const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
+    const container = getScrollContainer();
+    if (!container) {
+      return;
+    }
+
     const toggleVisibility = () => {
-      // 向下滚动超过 200px 时显示按钮
-      if (window.scrollY > 200) {
-        setIsVisible(true);
-      } else {
-        setIsVisible(false);
-      }
+      // 向下滚动超过阈值时显示按钮
+      setIsVisible(container.scrollTop > threshold);
     };
 
-    window.addEventListener('scroll', toggleVisibility);
-    return () => window.removeEventListener('scroll', toggleVisibility);
-  }, []);
+    toggleVisibility();
+    container.addEventListener('scroll', toggleVisibility, { passive: true });
+    return () => container.removeEventListener('scroll', toggleVisibility);
+  }, [threshold]);
 
   const scrollToTop = () => {
-    window.scrollTo({
-      top: 0,
-      behavior: 'smooth',
-    });
+    const container = getScrollContainer();
+    if (container) {
+      container.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   return (

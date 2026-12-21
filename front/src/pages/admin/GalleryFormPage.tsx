@@ -18,6 +18,7 @@ import {
   CloseOutlined
 } from '@ant-design/icons';
 import { adminApi } from '@/api';
+import { addOssThumbnailStyle } from '@/lib/utils';
 import { AdminLayout } from '@/components/layout/AdminLayout';
 import { GalleryImageDto } from '@/types';
 
@@ -162,7 +163,7 @@ export function GalleryFormPage() {
                   const coverUrl = getFieldValue('coverUrl');
                   return coverUrl ? (
                     <img
-                      src={coverUrl}
+                      src={addOssThumbnailStyle(coverUrl)}
                       alt="封面预览"
                       style={{ maxWidth: 150, maxHeight: 86, objectFit: 'cover', borderRadius: 4, border: '1px solid #d9d9d9' }}
                       onError={(e) => {

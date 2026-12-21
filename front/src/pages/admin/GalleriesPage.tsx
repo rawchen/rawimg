@@ -5,6 +5,7 @@ import {DeleteOutlined, EditOutlined, EyeOutlined, LinkOutlined, PlusOutlined} f
 import { adminApi } from '@/api';
 import { AdminLayout } from '@/components/layout/AdminLayout';
 import type { Gallery } from '@/types';
+import { addOssThumbnailStyle } from '@/lib/utils';
 
 // 状态配置
 const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
@@ -92,7 +93,7 @@ export function GalleriesPage() {
       width: 80,
       render: (url: string, record: Gallery) => (
         <img
-          src={url}
+          src={addOssThumbnailStyle(url)}
           alt={record.title}
           className="w-16 h-12 object-cover rounded"
         />

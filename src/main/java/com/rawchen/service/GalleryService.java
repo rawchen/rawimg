@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.rawchen.dto.GalleryCreateRequest;
 import com.rawchen.dto.GalleryDetailResponse;
+import com.rawchen.dto.GalleryPublishRequest;
+import com.rawchen.dto.GalleryPublishResponse;
 import com.rawchen.dto.TopGalleriesByAccess;
 import com.rawchen.entity.Gallery;
 import com.rawchen.entity.GalleryImage;
@@ -50,6 +52,15 @@ public interface GalleryService extends IService<Gallery> {
      * 创建图库
      */
     Gallery createGallery(GalleryCreateRequest request, Long userId);
+
+    /**
+     * 用户发布图集到公共图集列表
+     *
+     * @param request 发布请求（可传来源任务ID或图片URL列表）
+     * @param userId 发布者用户ID
+     * @return 发布结果（图集ID、封面、是否重复发布）
+     */
+    GalleryPublishResponse publishGallery(GalleryPublishRequest request, Long userId);
 
     /**
      * 更新图库

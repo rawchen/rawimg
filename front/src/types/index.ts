@@ -79,6 +79,16 @@ export interface Gallery {
   downloadCount: number;
   downloadLink?: string;
   createTime: string;
+  /** 提示词（创作描述） */
+  prompt?: string;
+  /** 画面比例，如 1:1 / 16:9 */
+  ratio?: string;
+  /** 生成模型代码 */
+  model?: string;
+  /** 发布日期 */
+  publishTime?: string;
+  /** 参考图URL列表（发布时勾选“存储参考图”才有值） */
+  referenceImageUrls?: string[];
 }
 
 export interface GalleryImage {

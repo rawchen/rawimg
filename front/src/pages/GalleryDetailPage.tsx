@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, type SyntheticEvent } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { message } from 'antd';
 import { PaperClipOutlined, ArrowLeftOutlined, HeartOutlined, HeartFilled, StarOutlined, StarFilled, DownloadOutlined, LockOutlined, EyeOutlined, MessageOutlined, LeftOutlined, RightOutlined, CloseOutlined, CopyOutlined, SafetyOutlined, ArrowDownOutlined } from '@ant-design/icons';
@@ -7,6 +7,7 @@ import { galleryApi, commentApi, authApi } from '@/api';
 import { AuthModal } from '@/components/auth/AuthModal';
 import { ScrollToTop } from '@/components/common/ScrollToTop';
 import type { GalleryDetail, Comment, Gallery } from '@/types';
+import { addOssThumbnailStyle, parseAspectRatio } from '@/lib/utils';
 
 // 根据用户名生成随机浅色背景
 const getAvatarColor = (name: string): string => {
@@ -23,6 +24,68 @@ const getAvatarColor = (name: string): string => {
   }
   return colors[Math.abs(hash) % colors.length];
 };
+
+/**
+ * 推荐图集卡片
+ * <p>
+ * 封面高度随图集比例自适应，展示完整画幅；图集缺少比例信息时回退到封面图自身的原始比例。
+ */
+function RecommendedGalleryCard({ gallery }: { gallery: Gallery }) {
+  const metaAspectRatio = parseAspectRatio(gallery.ratio);
+  const [imageAspectRatio, setImageAspectRatio] = useState<number | null>(null);
+  const coverAspectRatio = metaAspectRatio ?? imageAspectRatio ?? 1;
+
+  const handleImageLoad = (event: SyntheticEvent<HTMLImageElement>) => {
+    if (metaAspectRatio) return;
+    const { naturalWidth, naturalHeight } = event.currentTarget;
+    if (naturalWidth > 0 && naturalHeight > 0) {
+      setImageAspectRatio(naturalWidth / naturalHeight);
+    }
+  };
+
+  return (
+    <Link
+      to={`/id/${gallery.id}`}
+      target="_blank"
+      className="group block bg-gray-50 rounded-lg overflow-hidden border border-gray-100 hover:border-gray-300 transition-all break-inside-avoid mb-3"
+    >
+      {/* Cover - 高度随图集比例自适应，展示完整画幅 */}
+      <div
+        className="relative overflow-hidden bg-gray-100"
+        style={{ aspectRatio: coverAspectRatio }}
+      >
+        <img
+          src={addOssThumbnailStyle(gallery.coverUrl)}
+          alt={gallery.title}
+          className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-300"
+          loading="lazy"
+          onLoad={handleImageLoad}
+        />
+      </div>
+      {/* Info */}
+      <div className="p-2">
+        <h4 className="text-sm font-medium text-black line-clamp-1 group-hover:text-gray-600">
+          {gallery.title}
+        </h4>
+        <div className="flex items-center justify-between">
+          <div className="mt-1 flex items-center space-x-3 text-xs text-gray-400">
+            <span className="flex items-center">
+              <EyeOutlined className="text-xs mr-1" />
+              {gallery.viewCount}
+            </span>
+            <span className="items-center">
+              <ArrowDownOutlined className="text-xs mr-1" />
+              {gallery.downloadCount}
+            </span>
+          </div>
+          <div className="mt-1 text-sm text-gray-400">
+            <span>{formatDate(gallery.createTime)}</span>
+          </div>
+        </div>
+      </div>
+    </Link>
+  );
+}
 
 export function GalleryDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -366,6 +429,19 @@ export function GalleryDetailPage() {
               </span>
             </div>
 
+            {/* 生成信息（比例 / 模型 / 发布日期） */}
+            {(gallery.ratio || gallery.model || gallery.publishTime) && (
+              <div className="flex flex-wrap items-center gap-4 text-xs text-gray-500 mb-3 md:mb-6">
+                {gallery.ratio && <span>比例: {gallery.ratio}</span>}
+                {gallery.model && <span>模型: {gallery.model}</span>}
+                {gallery.publishTime && (
+                  <span>
+                    发布: {new Date(gallery.publishTime).toLocaleDateString()}
+                  </span>
+                )}
+              </div>
+            )}
+
             {/* Content and Images */}
             <div className="space-y-4 bg-white rounded-xl p-1 md:p-6">
               {/* Main Content */}
@@ -373,6 +449,41 @@ export function GalleryDetailPage() {
                 <div className="border-4 border-dotted border-blue-300 rounded-xl p-3 md:p-6 m-1">
                   <div className="prose prose-sm max-w-none text-gray-700 whitespace-pre-wrap">
                     {gallery.content}
+                  </div>
+                </div>
+              )}
+
+              {/* 提示词 */}
+              {gallery.prompt && (
+                <div className="border-4 border-dotted border-orange-200 rounded-xl p-3 md:p-6 m-1 mb-4">
+                  <div className="text-xs font-medium text-gray-500 mb-1">提示词</div>
+                  <div className="prose prose-sm max-w-none text-gray-700 whitespace-pre-wrap">
+                    {gallery.prompt}
+                  </div>
+                </div>
+              )}
+
+              {/* 参考图 */}
+              {gallery.referenceImageUrls && gallery.referenceImageUrls.length > 0 && (
+                <div className="border-4 border-dotted border-emerald-200 rounded-xl p-3 md:p-6 m-1 mb-4">
+                  <div className="text-xs font-medium text-gray-500 mb-2">参考图</div>
+                  <div className="flex flex-wrap gap-2">
+                    {gallery.referenceImageUrls.map((url, index) => (
+                      <a
+                        key={index}
+                        href={url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block w-20 h-20 rounded-lg overflow-hidden border border-gray-100"
+                      >
+                        <img
+                          src={url}
+                          alt={`参考图 ${index + 1}`}
+                          className="w-full h-full object-cover"
+                          loading="lazy"
+                        />
+                      </a>
+                    ))}
                   </div>
                 </div>
               )}
@@ -577,45 +688,10 @@ export function GalleryDetailPage() {
             {recommendedGalleries.length > 0 && (
               <div className="bg-white rounded-xl border border-gray-200 p-2 md:p-4 mb-6">
                 <h3 className="font-medium text-black mb-3">推荐图集</h3>
-                <div className="grid grid-cols-2 gap-3">
+                {/* 瀑布流布局 - 卡片高度随图集比例自适应，避免同行留白 */}
+                <div className="columns-2 gap-3">
                   {recommendedGalleries.map((g) => (
-                    <Link
-                      key={g.id}
-                      to={`/id/${g.id}`}
-                      target="_blank"
-                      className="group block bg-gray-50 rounded-lg overflow-hidden border border-gray-100 hover:border-gray-300 transition-all"
-                    >
-                      {/* Cover */}
-                      <div className="aspect-[1/1] relative overflow-hidden bg-gray-100">
-                        <img
-                          src={g.coverUrl}
-                          alt={g.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          loading="lazy"
-                        />
-                      </div>
-                      {/* Info */}
-                      <div className="p-2">
-                        <h4 className="text-sm font-medium text-black line-clamp-1 group-hover:text-gray-600">
-                          {g.title}
-                        </h4>
-                        <div className="flex items-center justify-between">
-                          <div className="mt-1 flex items-center space-x-3 text-xs text-gray-400">
-                            <span className="flex items-center">
-                              <EyeOutlined className="text-xs mr-1" />
-                              {g.viewCount}
-                            </span>
-                              <span className="items-center">
-                              <ArrowDownOutlined className="text-xs mr-1" />
-                                {g.downloadCount}
-                            </span>
-                          </div>
-                          <div className="mt-1 text-sm text-gray-400">
-                            <span>{formatDate(g.createTime)}</span>
-                          </div>
-                        </div>
-                      </div>
-                    </Link>
+                    <RecommendedGalleryCard key={g.id} gallery={g} />
                   ))}
                 </div>
               </div>

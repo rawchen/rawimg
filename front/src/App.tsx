@@ -1,6 +1,8 @@
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { ConfigProvider, theme as antdTheme } from 'antd';
 import { AuthProvider } from '@/context/AuthContext';
+import { useTheme } from '@/hooks/useTheme';
 import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
@@ -64,7 +66,8 @@ function AppContent() {
   const isBeautyPage = location.pathname === '/beauty';
   const isClothesPage = location.pathname === '/clothes';
   const isMusicPage = location.pathname === '/music';
-  const isGalleriesPage = location.pathname === '/galleries';
+  // 图集列表相关路由（包含最新/喜爱/热门/下载及历史路径）
+  const isGalleriesPage = /^\/(galleries|like|hot|down)(\/|$)/.test(location.pathname);
 
   const [isScrolled, setIsScrolled] = useState(false);
   const scrollElementRef = useRef<HTMLElement | null>(null);
@@ -189,20 +192,28 @@ function AppContent() {
           {/* 404 - Catch all unmatched routes */}
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
+        {/* 页脚跟随滚动内容，出现在列表末尾而非固定在屏幕底端 */}
+        {isGalleriesPage && <Footer />}
       </main>
-      {/*{!isAdminPage && !isEditorPage && !isLandingPage && !isCreatePage && !isEnhancePage && !isRemovePage && !isExpandPage && !isMattingPage && !isRestorePage && !isEditPage && !isBeautyPage && !isClothesPage && <Footer />}*/}
-      {isGalleriesPage && <Footer />}
     </div>
   );
 }
 
 function App() {
+  const { isDark } = useTheme();
+
   return (
-    <AuthProvider>
-      <Router>
-        <AppContent />
-      </Router>
-    </AuthProvider>
+    <ConfigProvider
+      theme={{
+        algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+      }}
+    >
+      <AuthProvider>
+        <Router>
+          <AppContent />
+        </Router>
+      </AuthProvider>
+    </ConfigProvider>
   );
 }
 

@@ -10,6 +10,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { AuthModal } from '@/components/auth/AuthModal';
 import { UserDropdown } from '@/components/auth/UserDropdown';
+import { ThemeToggle } from '@/components/common/ThemeToggle';
 import {
   Sparkles,
   Palette,
@@ -250,12 +251,15 @@ export function Header({ scrolled: scrolledProp }: { scrolled?: boolean }) {
             </div>
 
             {/* Auth Buttons */}
-            <div className="hidden lg:flex items-center space-x-4">
+            <div className="hidden lg:flex items-center space-x-1">
               {/* Online count */}
-              <div className="flex items-center space-x-1 text-sm text-gray-500">
+              <div className="flex items-center space-x-1 text-sm pr-2 text-gray-500">
                 <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
                 <span className="inline-block text-right tabular-nums" style={{ width: 20 }}>{onlineCount}</span><span>在线</span>
               </div>
+
+              {/* Theme toggle */}
+              <ThemeToggle />
 
               {/* Auth buttons */}
               {isLoading ? (
@@ -295,10 +299,13 @@ export function Header({ scrolled: scrolledProp }: { scrolled?: boolean }) {
         {mobileMenuOpen && (
           <div className="lg:hidden bg-white border-t border-gray-100 px-4 py-4">
             <div className="space-y-3">
-              {/* Online count */}
-              <div className="flex items-center space-x-1 text-sm text-gray-500 py-2">
-                <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
-                <span>{onlineCount} 在线</span>
+              {/* Online count + theme toggle */}
+              <div className="flex items-center justify-between text-sm text-gray-500 py-2">
+                <div className="flex items-center space-x-1">
+                  <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
+                  <span>{onlineCount} 在线</span>
+                </div>
+                <ThemeToggle />
               </div>
 
               <Link

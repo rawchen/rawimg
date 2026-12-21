@@ -184,6 +184,27 @@ public class GalleryController {
         return R.ok(GalleryEditResponse.fromWithImages(gallery, images));
     }
 
+    /**
+     * 用户发布图集到公共图集列表
+     * 可传入来源任务ID（生成后 / 生成历史）或直接指定图片URL
+     */
+    @PostMapping("/galleries/publish")
+    public R<GalleryPublishResponse> publishGallery(
+            @RequestBody GalleryPublishRequest request,
+            @AuthenticationPrincipal SysUser user) {
+
+        if (user == null) {
+            return R.unauthorized();
+        }
+
+        try {
+            GalleryPublishResponse response = galleryService.publishGallery(request, user.getId());
+            return R.ok(response);
+        } catch (Exception e) {
+            return R.fail(e.getMessage());
+        }
+    }
+
     @PostMapping("/galleries/{id}/like")
     public R<ToggleResponse> toggleLike(
             @PathVariable Long id,
@@ -274,6 +295,10 @@ public class GalleryController {
         response.setCommentCount(gallery.getCommentCount());
         response.setDownloadCount(gallery.getDownloadCount());
         response.setCreateTime(gallery.getCreateTime());
+        response.setPrompt(gallery.getPrompt());
+        response.setRatio(gallery.getRatio());
+        response.setModel(gallery.getModel());
+        response.setPublishTime(gallery.getPublishTime() != null ? gallery.getPublishTime() : gallery.getCreateTime());
         return response;
     }
 }

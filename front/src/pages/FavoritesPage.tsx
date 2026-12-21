@@ -96,10 +96,14 @@ export function FavoritesPage() {
         </div>
       ) : (
         <>
-          {/* Gallery Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-1 sm:gap-2 md:gap-3 lg:gap-4 xl:gap-5">
+          {/* Gallery Grid - 瀑布流布局，卡片高度随图集比例自适应 */}
+          <div className="columns-2 sm:columns-2 lg:columns-3 xl:columns-4 gap-1 sm:gap-2 md:gap-3 lg:gap-4 xl:gap-5">
             {galleries.map((gallery) => (
-              <GalleryCard key={gallery.id} gallery={gallery} />
+              <GalleryCard
+                key={gallery.id}
+                gallery={gallery}
+                className="mb-1 sm:mb-2 md:mb-3 lg:mb-4 xl:mb-5"
+              />
             ))}
           </div>
 
