@@ -460,7 +460,7 @@ export function LandingPage() {
     : tools.filter(t => t.category === activeToolTab);
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA]">
+    <div className="min-h-screen bg-[#F5F7FA] dot-pattern">
       {/* Hero Section */}
       <section className="pt-8 pb-16 px-4">
         <div className="max-w-7xl mx-auto">
@@ -614,7 +614,7 @@ export function LandingPage() {
       </section>
 
       {/* User Personas Section */}
-      <section className="py-16 px-4 bg-white scroll-animate">
+      <section className="py-16 px-4 bg-white dot-pattern scroll-animate">
         <div className="max-w-7xl mx-auto">
           <h2 className="text-2xl md:text-4xl font-bold text-center text-gray-900 mb-12">
             适合你的 AI 图像编辑器
@@ -741,7 +741,7 @@ export function LandingPage() {
       </section>
 
       {/* Tools Section */}
-      <section className="py-16 px-4 bg-[#F5F7FA] scroll-animate">
+      <section className="py-16 px-4 bg-[#F5F7FA] dot-pattern scroll-animate">
         <div className="max-w-7xl mx-auto">
           <h2 className="text-2xl md:text-4xl font-bold text-center text-gray-900 mb-3">
             AI 驱动的创意工具
@@ -797,7 +797,7 @@ export function LandingPage() {
       </section>
 
       {/* Trust Badges */}
-      <section className="py-12 px-4 bg-gray-50 scroll-animate">
+      <section className="py-12 px-4 bg-gray-50 dot-pattern scroll-animate">
         <div className="max-w-7xl mx-auto">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
             {trustBadges.map((badge, index) => (
@@ -817,7 +817,7 @@ export function LandingPage() {
 
       {/* Pricing Section - 充值多少，到账多少余额 */}
       {showPricing && (
-        <section id="pricing" className="py-16 px-4 bg-white scroll-animate">
+        <section id="pricing" className="py-16 px-4 bg-white dot-pattern scroll-animate">
           <div className="max-w-7xl mx-auto">
             <div className="text-center mb-12">
               <h2 className="text-2xl md:text-4xl font-bold text-gray-900 mb-4">简单透明的定价</h2>
@@ -903,7 +903,7 @@ export function LandingPage() {
       )}
 
       {/* FAQ Section */}
-      <section className="py-16 px-4 bg-gray-50 scroll-animate">
+      <section className="py-16 px-4 bg-gray-50 dot-pattern scroll-animate">
         <div className="max-w-3xl mx-auto">
           <h2 className="text-2xl md:text-4xl font-bold text-center text-gray-900 mb-10">常见问题</h2>
 

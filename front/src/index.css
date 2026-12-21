@@ -13,6 +13,27 @@ html, body, #root {
 
 }
 
+/* =============================================================
+ * 背景圆点装饰
+ *
+ * 通过 .dot-pattern 类给容器叠加一层细密圆点纹理，
+ * 圆点颜色与密度由 CSS 变量控制（暗色主题在 theme.css 中覆盖）：
+ *   --body-pattern       圆点渐变（1px 圆点 + 透明）
+ *   --body-pattern-size  圆点平铺尺寸
+ * ============================================================= */
+:root {
+  --body-pattern: radial-gradient(rgba(51, 65, 85, 0.16) 1px, transparent 1px);
+  --body-pattern-size: 14px 14px;
+}
+
+.dot-pattern {
+  background-image: var(--body-pattern);
+  background-size: var(--body-pattern-size);
+  background-repeat: repeat;
+  background-position: left top;
+  background-attachment: fixed;
+}
+
 /* 自定义滚动条样式 */
 ::-webkit-scrollbar {
   width: 8px;

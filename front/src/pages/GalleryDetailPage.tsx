@@ -402,7 +402,7 @@ export function GalleryDetailPage() {
   if (!gallery) return null;
 
   return (
-    <div className=" bg-gray-50 min-h-[60vh]">
+    <div className=" bg-gray-50 dot-pattern min-h-[60vh]">
       {/* Content */}
       <div className="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8 py-6 sm:py-6 lg:py-8">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

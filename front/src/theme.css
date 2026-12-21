@@ -37,6 +37,10 @@
   --c-yellow-soft: 250 204 21;
   --c-purple-soft: 168 85 247;
   --c-pink-soft: 236 72 153;
+
+  /* 背景圆点纹理 */
+  --body-pattern: radial-gradient(rgba(148, 163, 184, 0.22) 1px, transparent 1px);
+  --body-pattern-size: 14px 14px;
 }
 
 /* ---------- 页面底色 ---------- */
