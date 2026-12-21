@@ -175,28 +175,16 @@ const PREVIEW_THUMB_WIDTH: Record<string, number> = {
   pose: 42,
 };
 
-/** AI 入库的「自定义」分类素材，查看原图时改用 OSS 压缩样式 */
-const CUSTOM_CATEGORY_CODE = 'custom';
-
-const isCustomAsset = (record: MaterialAsset) =>
-  record.categoryCode === CUSTOM_CATEGORY_CODE || record.categoryName === '自定义';
-
 /**
  * 构造用于「查看原图」的地址。
- * 普通素材去掉 OSS 处理参数；自定义素材按约定追加 `?x-oss-process=style/rawimg`。
+ *
+ * 约定：
+ * - 列表缩略图使用带 OSS 压缩样式的 thumbUrl（`?x-oss-process=style/rawimg`），节省流量；
+ * - 预览大图与「正式图」字段一律使用不带 OSS 处理参数的原图地址。
  */
 const buildAssetViewUrl = (record: MaterialAsset) => {
   const source = record.fullUrl || record.thumbUrl || '';
-  const original = removeOssProcessStyle(source);
-  if (!original || !isCustomAsset(record)) return original;
-  try {
-    const parsed = new URL(original);
-    if (parsed.hostname !== 'cdn.rawchen.com') return original;
-  } catch {
-    return original;
-  }
-  const separator = original.includes('?') ? '&' : '?';
-  return `${original}${separator}x-oss-process=style/rawimg`;
+  return removeOssProcessStyle(source);
 };
 
 /** 批次状态文案 */
