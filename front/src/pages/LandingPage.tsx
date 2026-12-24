@@ -220,6 +220,15 @@ const MODEL_CARD_HEIGHT = 64;
 const MODEL_CARD_GAP = 8;
 const MODEL_STEP = MODEL_CARD_HEIGHT + MODEL_CARD_GAP;
 const MODEL_LIST_HEIGHT = 280;
+// 自动滚动速度（px/s）
+const MODEL_SCROLL_SPEED = 40;
+// 大图相对「该行滚到视口中心」的提前量（秒）：整体切换比行到中心稍早
+const MODEL_IMAGE_LEAD_SECONDS = 0.4;
+// 名称列相对大图的滞后量（秒）：0 = 名称列与大图完全同步；正值 = 名称列更晚切换
+const MODEL_NAME_LAG_SECONDS = 0;
+// 以上两项换算成像素（= 秒 × 速度）
+const MODEL_IMAGE_LEAD_PX = MODEL_IMAGE_LEAD_SECONDS * MODEL_SCROLL_SPEED;
+const MODEL_NAME_LAG_PX = MODEL_NAME_LAG_SECONDS * MODEL_SCROLL_SPEED;
 
 // CSS animations styles
 const animationStyles = `
@@ -384,14 +393,6 @@ const animationStyles = `
     --mm-name-to: #fb923c;
   }
 
-  /* 区块背景：透明渐变，亮色/暗色下都能与上方区块自然衔接 */
-  .model-matrix-bg {
-    background:
-      radial-gradient(85% 62% at 50% 0%, rgba(255, 139, 85, var(--mm-glow)), transparent 62%),
-      radial-gradient(75% 58% at 50% 100%, rgba(249, 115, 22, calc(var(--mm-glow) * 0.8)), transparent 62%),
-      linear-gradient(to bottom, transparent, rgba(249, 115, 22, calc(var(--mm-glow) * 0.3)) 50%, transparent);
-  }
-
   /* 模型列表上下渐隐（mask 方式，与底色无关，亮暗通用） */
   .model-matrix-list-fade {
     -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24%, #000 76%, transparent);
@@ -426,6 +427,11 @@ function ModelMatrixShowcase() {
   const models = landingModels;
   const count = models.length;
   const cycle = count * MODEL_STEP;
+  // 索引归一化到 [0, count)，防止越界取到 undefined 模型
+  const wrapIndex = (i: number) => {
+    if (!count || !Number.isFinite(i)) return 0;
+    return ((i % count) + count) % count;
+  };
   const trackRef = useRef<HTMLDivElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [imageIndex, setImageIndex] = useState(0);
@@ -442,9 +448,10 @@ function ModelMatrixShowcase() {
 
   // 自动滚动主循环（requestAnimationFrame 驱动，保证动画与高亮完全同步）
   useEffect(() => {
+    if (!count) return;
     let raf = 0;
     let last = performance.now();
-    const speed = 54; // px/s
+    const speed = MODEL_SCROLL_SPEED; // px/s
     const reduceMotion = typeof window !== 'undefined'
       && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduceMotion) pausedRef.current = true;
@@ -467,19 +474,24 @@ function ModelMatrixShowcase() {
       if (scrollPosRef.current >= cycle) scrollPosRef.current -= cycle;
       else if (scrollPosRef.current < 0) scrollPosRef.current += cycle;
 
+      // 渲染偏移 = 滚动位置 + 大图提前量 − 名称列滞后量（高亮卡始终居中于它所高亮的那一行）
+      let offsetPos = scrollPosRef.current + MODEL_IMAGE_LEAD_PX - MODEL_NAME_LAG_PX;
+      if (offsetPos < 0) offsetPos += cycle;
+      else if (offsetPos >= cycle) offsetPos -= cycle;
+
       if (trackRef.current) {
-        trackRef.current.style.transform = `translate3d(0, ${(-scrollPosRef.current).toFixed(2)}px, 0)`;
+        trackRef.current.style.transform = `translate3d(0, ${(-offsetPos).toFixed(2)}px, 0)`;
       }
 
-      // 位于视口正中心的模型
-      const centered = Math.floor(scrollPosRef.current / MODEL_STEP) % count;
+      // 右侧名称列（当前高亮行）
+      const centered = wrapIndex(Math.floor(offsetPos / MODEL_STEP));
       if (centered !== activeIndexRef.current) {
         activeIndexRef.current = centered;
         setActiveIndex(centered);
       }
 
-      // 图片提前半步切换，与名称到达中心时完成过渡
-      const img = Math.floor((scrollPosRef.current / MODEL_STEP + 0.55) % count);
+      // 左侧大图（独立时序：相对名称列早 MODEL_IMAGE_LEAD_PX − MODEL_NAME_LAG_PX）
+      const img = wrapIndex(Math.floor((scrollPosRef.current + MODEL_IMAGE_LEAD_PX) / MODEL_STEP));
       if (img !== imageIndexRef.current) {
         imageIndexRef.current = img;
         setImageIndex(img);
@@ -495,25 +507,25 @@ function ModelMatrixShowcase() {
   // 点击模型名：平滑跳转到对应模型
   const handleSelectModel = (index: number) => {
     const cur = scrollPosRef.current;
-    let best = index * MODEL_STEP;
+    // 目标位置按同一套偏移换算，保证跳转后该行正好落在视口中心
+    const target = index * MODEL_STEP - MODEL_IMAGE_LEAD_PX + MODEL_NAME_LAG_PX;
+    let best = target;
     for (const k of [-1, 0, 1]) {
-      const candidate = index * MODEL_STEP + k * cycle;
+      const candidate = target + k * cycle;
       if (Math.abs(candidate - cur) < Math.abs(best - cur)) best = candidate;
     }
+    if (best < 0) best += cycle;
     tweenRef.current = { from: cur, to: best, start: performance.now(), dur: 900 };
   };
 
-  const currentModel = models[imageIndex];
-  const centeredModel = models[activeIndex];
+  const currentModel = models[wrapIndex(imageIndex)] ?? models[0];
+  const centeredModel = models[wrapIndex(activeIndex)] ?? models[0];
 
   return (
     <section
-      className="model-matrix-section theme-halo relative py-10 px-4 overflow-hidden bg-white dot-pattern scroll-animate"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
+      className="model-matrix-section theme-halo relative pt-10 pb-16 px-4 overflow-hidden bg-white dot-pattern scroll-animate"
     >
       {/* 背景装饰：透明渐变，亮色 / 暗色主题均与上方区块自然衔接 */}
-      <div className="pointer-events-none absolute inset-0 model-matrix-bg" />
       <div
         className="pointer-events-none absolute -top-32 left-1/4 w-[520px] h-[520px] rounded-full blur-[130px] model-float"
         style={{ backgroundColor: 'rgba(249,115,22,var(--halo-glow))' }}
@@ -527,12 +539,12 @@ function ModelMatrixShowcase() {
         {/* 标题 */}
         <div className="text-center mb-12">
           <h2 className="mt-5 text-2xl md:text-4xl font-bold text-gray-900">
-            多模型矩阵 ·{' '}
+            一套系统 ·{' '}
             <span
               className="bg-clip-text text-transparent"
               style={{ backgroundImage: 'linear-gradient(to right, var(--mm-name-from), var(--mm-name-to))' }}
             >
-              实时自动切换
+              支持多模型
             </span>
           </h2>
         </div>
@@ -551,7 +563,8 @@ function ModelMatrixShowcase() {
                 }}
               />
 
-              <div className="relative rounded-[30px] overflow-hidden bg-black aspect-[16/10] w-full">
+              {/* 模型示例图均为 16:9（1280x720），容器同比例以避免 object-cover 裁切 */}
+              <div className="relative rounded-[30px] overflow-hidden bg-black aspect-[16/9] w-full">
                 {/* 模型图片层 */}
                 {models.map((model, index) => (
                   <img
@@ -647,9 +660,12 @@ function ModelMatrixShowcase() {
               </span>
             </div>
 
+            {/* 仅在该列表框内悬停时暂停自动切换 */}
             <div
               className="relative rounded-2xl border border-gray-200 bg-gray-50 overflow-hidden"
               style={{ height: MODEL_LIST_HEIGHT }}
+              onMouseEnter={() => setPaused(true)}
+              onMouseLeave={() => setPaused(false)}
             >
               {/* 上下渐隐（mask 方案，与底色无关） */}
               <div className="absolute inset-0 overflow-hidden model-matrix-list-fade">
@@ -1035,7 +1051,7 @@ export function LandingPage() {
       <ModelMatrixShowcase />
 
       {/* User Personas Section */}
-      <section className="py-16 px-4 bg-white dot-pattern scroll-animate">
+      <section className="py-16 px-4 scroll-animate">
         <div className="max-w-7xl mx-auto">
           <h2 className="text-2xl md:text-4xl font-bold text-center text-gray-900 mb-12">
             适合你的 AI 图像编辑器
@@ -1162,7 +1178,7 @@ export function LandingPage() {
       </section>
 
       {/* Tools Section */}
-      <section className="py-16 px-4 bg-[#F5F7FA] dot-pattern scroll-animate">
+      <section className="py-16 px-4 bg-white dot-pattern scroll-animate">
         <div className="max-w-7xl mx-auto">
           <h2 className="text-2xl md:text-4xl font-bold text-center text-gray-900 mb-3">
             AI 驱动的创意工具
@@ -1192,7 +1208,7 @@ export function LandingPage() {
               <Link
                 key={tool.key}
                 to={tool.href}
-                className="group bg-white hover:bg-orange-100 rounded-xl p-4 hover:-translate-y-1 hover:scale-[1.02] transition-all duration-300 cursor-pointer overflow-hidden"
+                className="group bg-gray-100 hover:bg-orange-100 rounded-xl p-4 hover:-translate-y-1 hover:scale-[1.02] transition-all duration-300 cursor-pointer overflow-hidden"
                 style={{ animationDelay: `${index * 50}ms` }}
               >
                 <div className="flex justify-between items-start mb-3">
@@ -1324,7 +1340,7 @@ export function LandingPage() {
       )}
 
       {/* FAQ Section */}
-      <section className="py-16 px-4 bg-gray-50 dot-pattern scroll-animate">
+      <section className="py-16 px-4 bg-white dot-pattern scroll-animate">
         <div className="max-w-3xl mx-auto">
           <h2 className="text-2xl md:text-4xl font-bold text-center text-gray-900 mb-10">常见问题</h2>
 
@@ -1332,7 +1348,7 @@ export function LandingPage() {
             {faqs.map((faq, index) => (
               <div
                 key={index}
-                className="bg-white rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-all duration-300"
+                className="bg-gray-100 rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-all duration-300"
                 style={{ transitionDelay: `${index * 50}ms` }}
               >
                 <button

@@ -13,10 +13,9 @@
   /* 页面 / 容器 */
   --c-page: 15 18 24;
   --c-surface: 23 27 35;
-  --c-surface-2: 31 31 31;
+  --c-surface-2: 30 35 45;
   --c-surface-3: 38 44 55;
   --c-surface-4: 46 53 66;
-  --c-surface-5: 23 27 35;
 
   /* 描边 */
   --c-border: 43 50 64;

@@ -54,7 +54,6 @@ export function Header({ scrolled: scrolledProp }: { scrolled?: boolean }) {
   const toolsButtonRef = useRef<HTMLButtonElement>(null);
   const closeDropdownTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  const isLandingPage = location.pathname === '/';
   const scrolled = scrolledProp ?? false;
 
   const openDropdown = () => {
@@ -184,9 +183,7 @@ export function Header({ scrolled: scrolledProp }: { scrolled?: boolean }) {
       <header
         ref={headerRef}
         className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 shadow-custom ${
-            scrolled
-                ? 'bg-white/80 shadow-custom'
-                : 'bg-transparent'
+            scrolled ? 'bg-white/20 backdrop-blur-md shadow-custom' : 'bg-white/90'
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 lg:px-8">

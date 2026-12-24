@@ -206,6 +206,7 @@ function App() {
     <ConfigProvider
       theme={{
         algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+        token: isDark ? { colorBgContainer: '#171b23', colorBgElevated: '#1f1f1f' } : undefined,
       }}
     >
       <AuthProvider>
