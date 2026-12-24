@@ -33,6 +33,14 @@ import beautyAfter from '@/assets/media/8.jpg';
 import expand2Before from '@/assets/media/9.jpg';
 import expand2After from '@/assets/media/10.jpg';
 import logoImg from '@/assets/logo.png';
+// 导入模型矩阵示例图
+import modelImg1 from '@/assets/models/1.webp';
+import modelImg2 from '@/assets/models/2.webp';
+import modelImg3 from '@/assets/models/3.webp';
+import modelImg4 from '@/assets/models/4.webp';
+import modelImg5 from '@/assets/models/5.webp';
+import modelImg6 from '@/assets/models/6.webp';
+import modelImg7 from '@/assets/models/7.webp';
 import {
   Wand2,
   Palette,
@@ -196,6 +204,23 @@ const heroDemoSlides = [
   { key: 'enhance', before: demoBefore, after: demoAfter, label: '图像增强' },
 ];
 
+// 首页模型矩阵（模型名与 assets/models 下的示例图一一对应）
+const landingModels = [
+  { key: 'gpt-image-2', name: 'GPT Image 2', vendor: 'OpenAI', desc: '旗舰通用图像生成，构图与细节表现均衡', image: modelImg1 },
+  { key: 'nano-banana-3', name: 'Nano Banana 3', vendor: 'Google', desc: '极速一致性编辑，秒级出图不等待', image: modelImg4 },
+  { key: 'hunyuan-image-3', name: 'Hunyuan Image 3.0', vendor: 'Tencent', desc: '中文语义精准，图意表达自然流畅', image: modelImg5 },
+  { key: 'gpt-image-25', name: 'GPT Image 2.5', vendor: 'OpenAI', desc: '文字渲染与多轮编辑能力全面升级', image: modelImg2 },
+  { key: 'flux-31', name: 'FLUX 3.1', vendor: 'Black Forest Labs', desc: '写实质感与光影层次表现拉满', image: modelImg6 },
+  { key: 'gpt-image-26', name: 'GPT Image 2.6', vendor: 'OpenAI', desc: '指令理解更强，复杂场景描述更精确', image: modelImg3 },
+  { key: 'minimax-h3-image', name: 'MiniMax H3 Image', vendor: 'MiniMax', desc: '创意灵感无限，风格化表现惊艳', image: modelImg7 },
+];
+
+// 模型矩阵滚动参数（纵向自动滚动步长 = 卡片高度 + 间距）
+const MODEL_CARD_HEIGHT = 64;
+const MODEL_CARD_GAP = 8;
+const MODEL_STEP = MODEL_CARD_HEIGHT + MODEL_CARD_GAP;
+const MODEL_LIST_HEIGHT = 280;
+
 // CSS animations styles
 const animationStyles = `
   @keyframes fade-in-up {
@@ -302,6 +327,89 @@ const animationStyles = `
     box-shadow 0.5s cubic-bezier(0.4, 0, 0.2, 1);
     clip-path: inset(0 round 1rem);
   }
+
+  /* ============ 模型矩阵动画 ============ */
+  @keyframes model-fade-slide {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes model-scan {
+    0% {
+      transform: translateY(-120px);
+      opacity: 0;
+    }
+    12% {
+      opacity: 1;
+    }
+    88% {
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(120%);
+      opacity: 0;
+    }
+  }
+
+  @keyframes model-float {
+    0%, 100% {
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+    50% {
+      transform: translate3d(0, -18px, 0) scale(1.06);
+    }
+  }
+
+  /* ---------- 模型矩阵：亮/暗主题自适应变量 ---------- */
+  .model-matrix-section {
+    /* 品牌色光晕强度 */
+    --mm-glow: 0.20;
+    /* 网格线颜色 */
+    --mm-grid: rgba(15, 23, 42, 0.07);
+    /* 高亮模型名渐变 */
+    --mm-name-from: #ea5807;
+    --mm-name-to: #d97706;
+  }
+
+  [data-theme='dark'] .model-matrix-section {
+    --mm-glow: 0.07;
+    --mm-grid: rgba(255, 255, 255, 0.05);
+    --mm-name-from: #fde68a;
+    --mm-name-to: #fb923c;
+  }
+
+  /* 区块背景：透明渐变，亮色/暗色下都能与上方区块自然衔接 */
+  .model-matrix-bg {
+    background:
+      radial-gradient(85% 62% at 50% 0%, rgba(255, 139, 85, var(--mm-glow)), transparent 62%),
+      radial-gradient(75% 58% at 50% 100%, rgba(249, 115, 22, calc(var(--mm-glow) * 0.8)), transparent 62%),
+      linear-gradient(to bottom, transparent, rgba(249, 115, 22, calc(var(--mm-glow) * 0.3)) 50%, transparent);
+  }
+
+  /* 模型列表上下渐隐（mask 方式，与底色无关，亮暗通用） */
+  .model-matrix-list-fade {
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24%, #000 76%, transparent);
+    mask-image: linear-gradient(to bottom, transparent, #000 24%, #000 76%, transparent);
+  }
+
+  .model-scan-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 140px;
+    background: linear-gradient(to bottom, transparent, rgba(249, 115, 22, 0.22), transparent);
+    animation: model-scan 6s linear infinite;
+  }
+
+  .model-float {
+    animation: model-float 9s ease-in-out infinite;
+  }
 `;
 
 // Inject styles
@@ -309,6 +417,315 @@ if (typeof document !== 'undefined') {
   const styleSheet = document.createElement('style');
   styleSheet.innerText = animationStyles;
   document.head.appendChild(styleSheet);
+}
+
+/**
+ * 模型矩阵展示：左侧大图随模型自动切换，右侧模型名纵向自动滚动（可悬停暂停 / 点击跳转）
+ */
+function ModelMatrixShowcase() {
+  const models = landingModels;
+  const count = models.length;
+  const cycle = count * MODEL_STEP;
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [imageIndex, setImageIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const scrollPosRef = useRef(0);
+  const activeIndexRef = useRef(0);
+  const imageIndexRef = useRef(0);
+  const pausedRef = useRef(false);
+  const tweenRef = useRef<{ from: number; to: number; start: number; dur: number } | null>(null);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
+
+  // 自动滚动主循环（requestAnimationFrame 驱动，保证动画与高亮完全同步）
+  useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+    const speed = 54; // px/s
+    const reduceMotion = typeof window !== 'undefined'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) pausedRef.current = true;
+
+    const tick = (ts: number) => {
+      const dt = Math.min(64, ts - last) / 1000;
+      last = ts;
+
+      const tween = tweenRef.current;
+      if (tween) {
+        const p = Math.min(1, (ts - tween.start) / tween.dur);
+        const eased = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        scrollPosRef.current = tween.from + (tween.to - tween.from) * eased;
+        if (p >= 1) tweenRef.current = null;
+      } else if (!pausedRef.current) {
+        scrollPosRef.current += speed * dt;
+      }
+
+      // 无限循环：超过一个完整列表长度后回绕（列表渲染两份，视觉上无缝）
+      if (scrollPosRef.current >= cycle) scrollPosRef.current -= cycle;
+      else if (scrollPosRef.current < 0) scrollPosRef.current += cycle;
+
+      if (trackRef.current) {
+        trackRef.current.style.transform = `translate3d(0, ${(-scrollPosRef.current).toFixed(2)}px, 0)`;
+      }
+
+      // 位于视口正中心的模型
+      const centered = Math.floor(scrollPosRef.current / MODEL_STEP) % count;
+      if (centered !== activeIndexRef.current) {
+        activeIndexRef.current = centered;
+        setActiveIndex(centered);
+      }
+
+      // 图片提前半步切换，与名称到达中心时完成过渡
+      const img = Math.floor((scrollPosRef.current / MODEL_STEP + 0.55) % count);
+      if (img !== imageIndexRef.current) {
+        imageIndexRef.current = img;
+        setImageIndex(img);
+      }
+
+      raf = requestAnimationFrame(tick);
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [count, cycle]);
+
+  // 点击模型名：平滑跳转到对应模型
+  const handleSelectModel = (index: number) => {
+    const cur = scrollPosRef.current;
+    let best = index * MODEL_STEP;
+    for (const k of [-1, 0, 1]) {
+      const candidate = index * MODEL_STEP + k * cycle;
+      if (Math.abs(candidate - cur) < Math.abs(best - cur)) best = candidate;
+    }
+    tweenRef.current = { from: cur, to: best, start: performance.now(), dur: 900 };
+  };
+
+  const currentModel = models[imageIndex];
+  const centeredModel = models[activeIndex];
+
+  return (
+    <section
+      className="model-matrix-section theme-halo relative py-10 px-4 overflow-hidden bg-white dot-pattern scroll-animate"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+    >
+      {/* 背景装饰：透明渐变，亮色 / 暗色主题均与上方区块自然衔接 */}
+      <div className="pointer-events-none absolute inset-0 model-matrix-bg" />
+      <div
+        className="pointer-events-none absolute -top-32 left-1/4 w-[520px] h-[520px] rounded-full blur-[130px] model-float"
+        style={{ backgroundColor: 'rgba(249,115,22,var(--halo-glow))' }}
+      />
+      <div
+        className="pointer-events-none absolute -bottom-40 right-0 w-[460px] h-[460px] rounded-full blur-[130px] model-float"
+        style={{ backgroundColor: 'rgba(249,115,22,var(--halo-glow))', animationDelay: '-4s' }}
+      />
+
+      <div className="relative max-w-7xl mx-auto">
+        {/* 标题 */}
+        <div className="text-center mb-12">
+          <h2 className="mt-5 text-2xl md:text-4xl font-bold text-gray-900">
+            多模型矩阵 ·{' '}
+            <span
+              className="bg-clip-text text-transparent"
+              style={{ backgroundImage: 'linear-gradient(to right, var(--mm-name-from), var(--mm-name-to))' }}
+            >
+              实时自动切换
+            </span>
+          </h2>
+        </div>
+
+        <div className="grid lg:grid-cols-[1.35fr_1fr] gap-8 lg:gap-10 items-center">
+          {/* ======== 左侧：大图舞台 ======== */}
+          <div className="relative">
+            <div className="relative rounded-[32px] p-[2px] overflow-hidden bg-gray-200">
+              {/* 旋转能量环 */}
+              <div
+                className="absolute opacity-90 animate-[spin_14s_linear_infinite]"
+                style={{
+                  inset: '-120%',
+                  background:
+                    'conic-gradient(from 0deg, rgba(249,115,22,0) 0deg, rgba(249,115,22,0.95) 55deg, rgba(253,224,71,0) 150deg, rgba(56,189,248,0) 360deg)',
+                }}
+              />
+
+              <div className="relative rounded-[30px] overflow-hidden bg-black aspect-[16/10] w-full">
+                {/* 模型图片层 */}
+                {models.map((model, index) => (
+                  <img
+                    key={model.key}
+                    src={model.image}
+                    alt={model.name}
+                    loading="lazy"
+                    draggable={false}
+                    className={`absolute inset-0 w-full h-full object-cover transition-[opacity,transform,filter] duration-[900ms] ease-out ${
+                      index === imageIndex
+                        ? 'opacity-100 scale-100 blur-0'
+                        : 'opacity-0 scale-[1.14] blur-[8px]'
+                    }`}
+                  />
+                ))}
+
+                {/* 扫描线 + 暗角 + 网格 */}
+                <div className="pointer-events-none absolute inset-0 model-scan-line" />
+                <div
+                  className="pointer-events-none absolute inset-0 opacity-[0.16] mix-blend-overlay"
+                  style={{
+                    backgroundImage:
+                      'repeating-linear-gradient(0deg, rgba(255,255,255,0.4) 0px, rgba(255,255,255,0.4) 1px, transparent 1px, transparent 4px)',
+                  }}
+                />
+                <div
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    background: 'radial-gradient(120% 100% at 50% 45%, transparent 40%, rgba(0,0,0,0.82) 100%)',
+                  }}
+                />
+
+                {/* 序号水印 */}
+                <div className="pointer-events-none absolute right-4 top-2 text-[5rem] md:text-[7.5rem] font-black leading-none text-white/[0.07] select-none">
+                  {String(imageIndex + 1).padStart(2, '0')}
+                </div>
+
+                {/* LIVE 徽标 */}
+                <div className="absolute top-4 left-4 flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15">
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-400 opacity-75" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-orange-500" />
+                  </span>
+                  <span className="text-[10px] tracking-[0.25em] text-orange-200 font-medium">LIVE</span>
+                </div>
+
+                {/* 底部信息条 */}
+                <div className="absolute inset-x-0 bottom-0 p-5 md:p-6 bg-gradient-to-t from-black/90 via-black/45 to-transparent">
+                  <div className="flex items-end justify-between gap-4">
+                    <div className="min-w-0">
+                      <div className="text-[10px] uppercase tracking-[0.3em] text-orange-300/90">
+                        {currentModel.vendor}
+                      </div>
+                      <div
+                        key={currentModel.key}
+                        className="mt-1 text-xl md:text-3xl font-display font-bold tracking-[0.02em] text-white truncate animate-[model-fade-slide_600ms_ease-out]"
+                      >
+                        {currentModel.name}
+                      </div>
+                      <div className="mt-1 text-xs md:text-sm text-white/60 truncate">
+                        {currentModel.desc}
+                      </div>
+                    </div>
+                    <div className="hidden sm:flex items-center gap-1.5 shrink-0">
+                      {models.map((model, index) => (
+                        <span
+                          key={model.key}
+                          className={`h-1.5 rounded-full transition-all duration-500 ${
+                            index === imageIndex ? 'w-8 bg-gradient-to-r from-amber-300 to-orange-500' : 'w-1.5 bg-white/25'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ======== 右侧：纵向自动滚动模型列表 ======== */}
+          <div className="relative">
+            <div className="flex items-center justify-between mb-4 px-1">
+              <div className="flex items-center gap-2">
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-400 opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-orange-500" />
+                </span>
+                <span className="text-xs tracking-[0.35em] uppercase text-gray-500">模型</span>
+                <span className="text-[10px] text-gray-400">MODELS</span>
+              </div>
+              <span className="text-[11px] font-mono tabular-nums text-gray-500">
+                {String(activeIndex + 1).padStart(2, '0')} / {String(count).padStart(2, '0')}
+              </span>
+            </div>
+
+            <div
+              className="relative rounded-2xl border border-gray-200 bg-gray-50 overflow-hidden"
+              style={{ height: MODEL_LIST_HEIGHT }}
+            >
+              {/* 上下渐隐（mask 方案，与底色无关） */}
+              <div className="absolute inset-0 overflow-hidden model-matrix-list-fade">
+                <div
+                  ref={trackRef}
+                  className="absolute left-0 right-0 will-change-transform"
+                  style={{ top: (MODEL_LIST_HEIGHT - MODEL_CARD_HEIGHT) / 2 }}
+                >
+                {[0, 1].map((copy) => (
+                  <div key={copy} className="flex flex-col gap-2 pb-2">
+                    {models.map((model, index) => {
+                      const isActive = index === activeIndex;
+                      return (
+                        <button
+                          key={`${copy}-${model.key}`}
+                          type="button"
+                          onClick={() => handleSelectModel(index)}
+                          className={`flex items-center gap-3 w-full rounded-xl border px-3.5 text-left transition-all duration-500 cursor-pointer ${
+                            isActive
+                              ? 'h-16 border-orange-400/70 bg-gradient-to-r from-orange-500/25 via-orange-500/10 to-orange-500/0 shadow-[0_12px_40px_-14px_rgba(249,115,22,0.95)]'
+                              : 'h-16 border-gray-100 bg-white opacity-60 hover:opacity-100 hover:border-gray-200'
+                          }`}
+                        >
+                          <span
+                            className={`text-[11px] font-mono tabular-nums shrink-0 ${
+                              isActive ? 'text-orange-600' : 'text-gray-400'
+                            }`}
+                          >
+                            {String(index + 1).padStart(2, '0')}
+                          </span>
+                          <span
+                            className={`min-w-0 flex-1 truncate text-sm md:text-base font-semibold tracking-wide ${
+                              isActive ? 'bg-clip-text text-transparent' : 'text-gray-700'
+                            }`}
+                            style={
+                              isActive
+                                ? { backgroundImage: 'linear-gradient(to right, var(--mm-name-from), var(--mm-name-to))' }
+                                : undefined
+                            }
+                          >
+                            {model.name}
+                          </span>
+                          <span
+                            className={`shrink-0 text-[10px] uppercase tracking-wider ${
+                              isActive ? 'text-orange-600' : 'text-gray-400'
+                            }`}
+                          >
+                            {model.vendor}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+                </div>
+              </div>
+            </div>
+
+            {/* 进度条 + 当前模型 */}
+            <div className="mt-5 h-1 w-full rounded-full bg-gray-200 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-orange-400 to-orange-600 transition-[width] duration-500"
+                style={{ width: `${((activeIndex + 1) / count) * 100}%` }}
+              />
+            </div>
+            <div className="mt-3 flex items-center justify-between px-1">
+              <span className="text-[11px] text-gray-500">
+                当前：<span className="text-orange-600">{centeredModel.name}</span>
+              </span>
+              <span className="text-[11px] text-gray-400">{paused ? '已暂停' : '自动滚动中'}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 export function LandingPage() {
@@ -592,7 +1009,7 @@ export function LandingPage() {
               onClick={handleGoToGalleries}
               className="w-full sm:w-auto px-8 py-4 bg-white text-gray-700 text-lg font-semibold rounded-full border-2 border-gray-200 hover:border-orange-500 hover:text-orange-600 hover:-translate-y-1 hover:scale-105 active:scale-95 transition-all duration-300 cursor-pointer"
             >
-              在线修图
+              图集画廊
             </button>
           </div>
 
@@ -613,6 +1030,9 @@ export function LandingPage() {
           </div>
         </div>
       </section>
+
+      {/* Model Matrix Showcase - 模型矩阵自动切换（位于「适合你的 AI 图像编辑器」区块之后） */}
+      <ModelMatrixShowcase />
 
       {/* User Personas Section */}
       <section className="py-16 px-4 bg-white dot-pattern scroll-animate">

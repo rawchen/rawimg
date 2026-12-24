@@ -19,6 +19,9 @@ module.exports = {
 			boxShadow: {
 				'custom': '2px 2px 6px 2px #00000005',
 			},
+			fontFamily: {
+				display: ['Orbitron', 'Segoe UI', 'ui-sans-serif', 'system-ui', 'Helvetica Neue', 'Arial', 'sans-serif'],
+			},
 			colors: {
 				border: 'hsl(var(--border))',
 				input: 'hsl(var(--input))',

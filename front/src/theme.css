@@ -209,6 +209,9 @@
 [data-theme='dark'] .text-orange-700 {
   color: #fb923c;
 }
+[data-theme='dark'] .text-orange-600 {
+  color: #fb923c;
+}
 [data-theme='dark'] .text-yellow-600 {
   color: #facc15;
 }
