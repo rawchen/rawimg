@@ -12,10 +12,11 @@
 
   /* 页面 / 容器 */
   --c-page: 15 18 24;
-  --c-surface: 23 27 35;
-  --c-surface-2: 30 35 45;
+  --c-surface: 15 18 24;
+  --c-surface-2: 31 31 31;
   --c-surface-3: 38 44 55;
   --c-surface-4: 46 53 66;
+  --c-surface-5: 23 27 35;
 
   /* 描边 */
   --c-border: 43 50 64;
@@ -153,6 +154,12 @@
 }
 [data-theme='dark'] .bg-pink-100 {
   background-color: rgb(var(--c-pink-soft) / 0.2);
+}
+
+/* ---------- 弹窗内表面 ---------- */
+/* 图集预览弹窗右侧信息区与弹窗外壳（antd colorBgElevated #1f1f1f）保持同一底色 */
+[data-theme='dark'] .gallery-preview-panel {
+  background-color: #1f1f1f;
 }
 
 /* ---------- 文本颜色 ---------- */

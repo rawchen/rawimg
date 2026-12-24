@@ -8,6 +8,7 @@ import {
   SyncOutlined
 } from '@ant-design/icons';
 import { GalleryCard } from '@/components/gallery/GalleryCard';
+import { GalleryPreviewModal } from '@/components/gallery/GalleryPreviewModal';
 import { ScrollToTop } from '@/components/common/ScrollToTop';
 import { galleryApi } from '@/api';
 import { useAuth } from '@/context/AuthContext';
@@ -24,6 +25,8 @@ export function HomePage() {
   const [galleries, setGalleries] = useState<Gallery[]>([]);
   const [loading, setLoading] = useState(true);
   const [totalPages, setTotalPages] = useState(0);
+  // 当前预览的图集（打开图集弹窗，不跳转详情页）
+  const [previewGallery, setPreviewGallery] = useState<Gallery | null>(null);
 
   // 处理路径：/galleries/latest -> latest, /galleries -> latest
   const pathParts = location.pathname.split('/').filter(Boolean);
@@ -106,12 +109,13 @@ export function HomePage() {
         ) : (
           <>
             {/* Gallery Grid - 瀑布流布局，卡片高度随图集比例自适应 */}
-            <div className="columns-2 sm:columns-2 lg:columns-3 xl:columns-4 gap-1 sm:gap-2 md:gap-3 lg:gap-4 xl:gap-5">
+            <div className="columns-2 sm:columns-2 lg:columns-3 xl:columns-4 gap-1 sm:gap-1 md:gap-2 lg:gap-3 xl:gap-4">
               {galleries.map((gallery) => (
                 <GalleryCard
                   key={gallery.id}
                   gallery={gallery}
-                  className="mb-1 sm:mb-2 md:mb-3 lg:mb-4 xl:mb-5"
+                  className="mb-1 sm:mb-2 md:mb-2 lg:mb-3 xl:mb-4"
+                  onClick={(item) => setPreviewGallery(item)}
                 />
               ))}
             </div>
@@ -143,6 +147,13 @@ export function HomePage() {
 
         <ScrollToTop />
       </div>
+
+      {/* 图集预览弹窗 */}
+      <GalleryPreviewModal
+        gallery={previewGallery}
+        open={!!previewGallery}
+        onClose={() => setPreviewGallery(null)}
+      />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {HeartFilled, HeartOutlined, LoadingOutlined, StarFilled} from '@ant-design/icons';
 import { GalleryCard } from '@/components/gallery/GalleryCard';
+import { GalleryPreviewModal } from '@/components/gallery/GalleryPreviewModal';
 import { ScrollToTop } from '@/components/common/ScrollToTop';
 import { userApi } from '@/api';
 import type { Gallery } from '@/types';
@@ -14,6 +15,8 @@ export function FavoritesPage() {
   const [galleries, setGalleries] = useState<Gallery[]>([]);
   const [loading, setLoading] = useState(true);
   const [totalPages, setTotalPages] = useState(0);
+  // 当前预览的图集（打开图集弹窗，不跳转详情页）
+  const [previewGallery, setPreviewGallery] = useState<Gallery | null>(null);
   
   // 从 URL 参数读取页码，默认为 1
   const page = parseInt(searchParams.get('page') || '1', 10) || 1;
@@ -97,12 +100,13 @@ export function FavoritesPage() {
       ) : (
         <>
           {/* Gallery Grid - 瀑布流布局，卡片高度随图集比例自适应 */}
-          <div className="columns-2 sm:columns-2 lg:columns-3 xl:columns-4 gap-1 sm:gap-2 md:gap-3 lg:gap-4 xl:gap-5">
+          <div className="columns-2 sm:columns-2 lg:columns-3 xl:columns-4 gap-1 sm:gap-1 md:gap-2 lg:gap-3 xl:gap-4">
             {galleries.map((gallery) => (
               <GalleryCard
                 key={gallery.id}
                 gallery={gallery}
-                className="mb-1 sm:mb-2 md:mb-3 lg:mb-4 xl:mb-5"
+                className="mb-1 sm:mb-2 md:mb-2 lg:mb-3 xl:mb-4"
+                onClick={(item) => setPreviewGallery(item)}
               />
             ))}
           </div>
@@ -133,6 +137,13 @@ export function FavoritesPage() {
       )}
 
       <ScrollToTop />
+
+      {/* 图集预览弹窗 */}
+      <GalleryPreviewModal
+        gallery={previewGallery}
+        open={!!previewGallery}
+        onClose={() => setPreviewGallery(null)}
+      />
     </div>
   );
 }

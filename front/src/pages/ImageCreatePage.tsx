@@ -1,4 +1,5 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   message,
   Spin,
@@ -31,7 +32,7 @@ import {
 } from "@/api";
 import previewImage from "@/assets/image-create/preview_image.jpg";
 import rmbCircle from "@/assets/media/rmb-circle.svg";
-import { addOssThumbnailStyle, removeOssProcessStyle } from "@/lib/utils";
+import { addOssThumbnailStyle, removeOssProcessStyle, parseAspectRatio } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { AuthModal } from "@/components/auth/AuthModal";
 import { PublishGalleryModal } from "@/components/gallery/PublishGalleryModal";
@@ -145,6 +146,24 @@ const resolutionOptions = [
   { value: "2K", label: "2K" },
   { value: "4K", label: "4K" },
 ];
+
+// 根据比例字符串（如 16:9 / 2:3）匹配最接近的尺寸选项
+const matchSizeByRatio = (ratio?: string | null): string | null => {
+  const parsed = parseAspectRatio(ratio);
+  if (!parsed) return null;
+  let matched: string | null = null;
+  let minDiff = Infinity;
+  for (const option of sizeOptions) {
+    const [width, height] = option.value.split("x").map(Number);
+    if (!width || !height) continue;
+    const diff = Math.abs(width / height - parsed);
+    if (diff < minDiff) {
+      minDiff = diff;
+      matched = option.value;
+    }
+  }
+  return matched;
+};
 
 // 判断比例是否支持高清分辨率切换
 const isHdSupported = (size: string) => {
@@ -310,6 +329,30 @@ export function ImageCreatePage() {
   const animationRef = useRef<number | null>(null);
   const positionRef = useRef(0);
   const [fancyboxRef] = useFancybox();
+
+  // URL 参数预填（图集弹窗「使用提示词」跳转时携带 prompt / ratio）
+  const [searchParams] = useSearchParams();
+  const prefillAppliedRef = useRef(false);
+  useEffect(() => {
+    if (prefillAppliedRef.current) return;
+    const promptParam = searchParams.get("prompt");
+    const ratioParam = searchParams.get("ratio");
+    if (!promptParam && !ratioParam) return;
+    prefillAppliedRef.current = true;
+    if (promptParam) {
+      setPrompt(promptParam);
+    }
+    if (ratioParam) {
+      const matchedSize = matchSizeByRatio(ratioParam);
+      if (matchedSize) {
+        setSelectedSize(matchedSize);
+        // 切换到不支持高清的尺寸时，分辨率保持 1K
+        if (!isHdSupported(matchedSize)) {
+          setSelectedResolution("1K");
+        }
+      }
+    }
+  }, [searchParams]);
 
   // 价格和余额相关状态
   const [modelPrice, setModelPrice] = useState<number>(0);
