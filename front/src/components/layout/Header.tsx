@@ -4,9 +4,9 @@ import {
   UserOutlined,
   MenuOutlined,
   CloseOutlined,
-  CameraOutlined,
   DownOutlined,
 } from '@ant-design/icons';
+import logoImg from '@/assets/logo.png';
 import { useAuth } from '@/context/AuthContext';
 import { AuthModal } from '@/components/auth/AuthModal';
 import { UserDropdown } from '@/components/auth/UserDropdown';
@@ -196,9 +196,11 @@ export function Header({ scrolled: scrolledProp }: { scrolled?: boolean }) {
               className="flex items-center space-x-2 cursor-pointer"
               onClick={() => navigate('/')}
             >
-              <div className="w-8 h-8 bg-gradient-to-br from-amber-500 to-orange-600 rounded-lg flex items-center justify-center">
-                <CameraOutlined className="text-white text-lg" />
-              </div>
+              <img
+                src={logoImg}
+                alt="RAWIMG"
+                className="w-8 h-8 rounded-lg object-cover"
+              />
               <span className="text-xl font-bold text-gray-900 font-serif">RAWIMG</span>
             </div>
 

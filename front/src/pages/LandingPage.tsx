@@ -32,6 +32,7 @@ import beautyAfter from '@/assets/media/8.jpg';
 // 导入图像扩展对比图
 import expand2Before from '@/assets/media/9.jpg';
 import expand2After from '@/assets/media/10.jpg';
+import logoImg from '@/assets/logo.png';
 import {
   Wand2,
   Palette,
@@ -970,9 +971,11 @@ export function LandingPage() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-8">
             <div>
               <div className="flex items-center space-x-2 mb-4">
-                <div className="w-8 h-8 bg-gradient-to-br from-amber-500 to-orange-600 rounded-lg flex items-center justify-center">
-                  <Camera className="w-4 h-4 text-white" />
-                </div>
+                <img
+                  src={logoImg}
+                  alt="RAWIMG"
+                  className="w-8 h-8 rounded-lg object-cover"
+                />
                 <span className="text-xl font-bold text-white">RAWIMG</span>
               </div>
               <p className="text-sm text-gray-500">AI 驱动的图像处理平台</p>
